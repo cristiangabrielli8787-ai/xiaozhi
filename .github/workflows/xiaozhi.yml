@@ -227,6 +227,176 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           EOF
 
+      - name: Ojos de la mascota
+        shell: bash
+        working-directory: xiaozhi
+        run: |
+          python3 - <<'EOF'
+          def cambiar(t, viejo, nuevo):
+              assert t.count(viejo) == 1, 'No encontrado o repetido: ' + viejo
+              return t.replace(viejo, nuevo)
+
+          DECL = r'''
+
+              // ===== Ojos de la mascota =====
+              lv_obj_t* eye_l_ = nullptr;
+              lv_obj_t* eye_r_ = nullptr;
+              lv_obj_t* lid_l_t_ = nullptr;
+              lv_obj_t* lid_r_t_ = nullptr;
+              lv_obj_t* lid_l_b_ = nullptr;
+              lv_obj_t* lid_r_b_ = nullptr;
+              int ojo_mood_ = 0;
+              int ojo_blink_ = 0;
+              int ojo_tick_ = 0;
+              int ojo_next_ = 30;
+              void CrearOjos();
+              void ActualizarOjos();
+              void TickOjos();
+              void AplicarOjos(const char* emotion);
+              void PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h, int top, int bot, int dy, int rad);'''
+
+          CODIGO = r'''
+
+          // ===== Ojos de la mascota (dibujados con LVGL) =====
+          void OledDisplay::PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h,
+                                     int top, int bot, int dy, int rad) {
+              int x = cx - w / 2;
+              int y = 22 + dy - h / 2;
+              lv_obj_set_size(eye, w, h);
+              lv_obj_set_pos(eye, x, y);
+              lv_obj_set_style_radius(eye, rad > 0 ? rad : LV_RADIUS_CIRCLE, 0);
+              if (top > 0 && h > 3) {
+                  lv_obj_set_size(lt, w + 2, top);
+                  lv_obj_set_pos(lt, x - 1, y - 1);
+                  lv_obj_remove_flag(lt, LV_OBJ_FLAG_HIDDEN);
+              } else {
+                  lv_obj_add_flag(lt, LV_OBJ_FLAG_HIDDEN);
+              }
+              if (bot > 0 && h > 3) {
+                  lv_obj_set_size(lb, w + 2, bot + 1);
+                  lv_obj_set_pos(lb, x - 1, y + h - bot);
+                  lv_obj_remove_flag(lb, LV_OBJ_FLAG_HIDDEN);
+              } else {
+                  lv_obj_add_flag(lb, LV_OBJ_FLAG_HIDDEN);
+              }
+          }
+
+          void OledDisplay::ActualizarOjos() {
+              if (eye_l_ == nullptr) {
+                  return;
+              }
+              // ancho, alto izq, alto der, parpado arriba, parpado abajo, desplazamiento, radio (0 = redondo)
+              static const int T[9][7] = {
+                  {18, 24, 24, 0, 0, 0, 0},    // 0 neutral
+                  {18, 22, 22, 0, 11, 2, 0},   // 1 feliz
+                  {14, 26, 26, 9, 0, 4, 0},    // 2 triste
+                  {20, 18, 18, 9, 0, 3, 4},    // 3 enojada
+                  {18, 24, 24, 17, 0, 2, 0},   // 4 dormida
+                  {22, 30, 30, 0, 0, 0, 0},    // 5 sorprendida
+                  {18, 24, 14, 0, 0, 0, 0},    // 6 pensando
+                  {18, 24, 3, 0, 0, 0, 0},     // 7 guino
+                  {20, 24, 24, 12, 0, 0, 4},   // 8 canchera
+              };
+              int m = ojo_mood_;
+              if (m < 0 || m > 8) {
+                  m = 0;
+              }
+              int w = T[m][0], hl = T[m][1], hr = T[m][2], top = T[m][3], bot = T[m][4], dy = T[m][5], rad = T[m][6];
+              if (ojo_blink_ > 0) {
+                  hl = 3;
+                  hr = 3;
+                  top = 0;
+                  bot = 0;
+              }
+              PonerOjo(eye_l_, lid_l_t_, lid_l_b_, 12, w, hl, top, bot, dy, rad);
+              PonerOjo(eye_r_, lid_r_t_, lid_r_b_, 40, w, hr, top, bot, dy, rad);
+          }
+
+          void OledDisplay::CrearOjos() {
+              auto crear = [this](bool encendido) {
+                  lv_obj_t* o = lv_obj_create(content_left_);
+                  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+                  lv_obj_set_style_border_width(o, 0, 0);
+                  lv_obj_set_style_outline_width(o, 0, 0);
+                  lv_obj_set_style_shadow_width(o, 0, 0);
+                  lv_obj_set_style_pad_all(o, 0, 0);
+                  lv_obj_set_style_radius(o, 0, 0);
+                  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+                  lv_obj_set_style_bg_color(o, encendido ? lv_color_black() : lv_color_white(), 0);
+                  return o;
+              };
+              eye_l_ = crear(true);
+              eye_r_ = crear(true);
+              lid_l_t_ = crear(false);
+              lid_r_t_ = crear(false);
+              lid_l_b_ = crear(false);
+              lid_r_b_ = crear(false);
+              ojo_mood_ = 0;
+              ActualizarOjos();
+              lv_timer_create([](lv_timer_t* t) {
+                  static_cast<OledDisplay*>(lv_timer_get_user_data(t))->TickOjos();
+              }, 100, this);
+          }
+
+          void OledDisplay::TickOjos() {
+              ojo_tick_++;
+              if (ojo_blink_ > 0) {
+                  ojo_blink_--;
+                  ActualizarOjos();
+                  return;
+              }
+              if (ojo_tick_ >= ojo_next_) {
+                  ojo_blink_ = 2;
+                  ojo_next_ = ojo_tick_ + 30 + rand() % 50;
+                  ActualizarOjos();
+              }
+          }
+
+          void OledDisplay::AplicarOjos(const char* emotion) {
+              int m = 0;
+              if (emotion != nullptr) {
+                  auto es = [&](const char* n) { return strcmp(emotion, n) == 0; };
+                  if (es("happy") || es("laughing") || es("funny") || es("loving") || es("delicious") ||
+                      es("kissy") || es("relaxed") || es("silly") || es("embarrassed")) {
+                      m = 1;
+                  } else if (es("sad") || es("crying")) {
+                      m = 2;
+                  } else if (es("angry")) {
+                      m = 3;
+                  } else if (es("sleepy")) {
+                      m = 4;
+                  } else if (es("surprised") || es("shocked")) {
+                      m = 5;
+                  } else if (es("thinking") || es("confused")) {
+                      m = 6;
+                  } else if (es("winking")) {
+                      m = 7;
+                  } else if (es("cool") || es("confident")) {
+                      m = 8;
+                  }
+              }
+              ojo_mood_ = m;
+              ActualizarOjos();
+          }
+          '''
+
+          p = 'main/display/oled_display.h'
+          s = open(p, encoding='utf-8').read()
+          s = cambiar(s, 'lv_obj_t* emotion_label_ = nullptr;', 'lv_obj_t* emotion_label_ = nullptr;' + DECL)
+          open(p, 'w', encoding='utf-8').write(s)
+
+          p = 'main/display/oled_display.cc'
+          s = open(p, encoding='utf-8').read()
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n#include <cstdlib>\n#include <cstring>')
+          s = cambiar(s, 'lv_obj_set_size(content_left_, 32, LV_SIZE_CONTENT);', 'lv_obj_set_size(content_left_, 52, 44);')
+          s = cambiar(s, 'lv_obj_set_style_pad_top(emotion_label_, 8, 0);', 'lv_obj_set_style_pad_top(emotion_label_, 8, 0);\n    lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
+          s = cambiar(s, 'lv_obj_set_width(chat_message_label_, width_ - 32);', 'lv_obj_set_width(chat_message_label_, width_ - 52);')
+          s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
+          s += CODIGO
+          open(p, 'w', encoding='utf-8').write(s)
+          print('Ojos de la mascota: parche aplicado')
+          EOF
+
       - name: Compilar
         shell: bash
         working-directory: xiaozhi
