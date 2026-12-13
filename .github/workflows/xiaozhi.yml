@@ -450,6 +450,27 @@ jobs:
               void FinComer();
               void Accion(int a);
               void HablarSola(bool manual);
+              // vida avanzada
+              int edad_min_ = 0;
+              int etapa_ = 0;              // 0 bebe, 1 joven, 2 adulta
+              int cacas_ = 0;
+              int caca_prox_ = -1;
+              float malestar_ = 0;
+              bool enferma_ = false;
+              int cnt_[5] = {0, 0, 0, 0, 0};   // comidas, mimos, juegos, limpiezas, curas
+              int meta_[3] = {0, 0, 0};
+              bool meta_ok_ = false;
+              int racha_ = 0;
+              int dia_meta_ = 0;
+              bool regalo_ = false;
+              int logros_ = 0;
+              lv_obj_t* forma_[2][9] = {};
+              lv_obj_t* caca_o_[3][3] = {};
+              void Sumar(int tipo);
+              void RevisarLogros();
+              void TickCuidados();
+              void DibujarCacas();
+              void CargarVida2();
               void Chiflar(int melodia);
               void PonerComida();
               int MoodEfectivo();
@@ -525,7 +546,7 @@ jobs:
           <div class=rot>&#127860; Darle de comer</div>
           <div class=cg><button type=button onclick='a(10)'>&#127822;</button><button type=button onclick='a(11)'>&#127828;</button><button type=button onclick='a(12)'>&#127846;</button><button type=button onclick='a(13)'>&#127858;</button><button type=button onclick='a(14)'>&#127798;&#65039;</button></div>
           <div class=rot>&#10024; Hacer algo</div>
-          <div class=cg><button type=button onclick='a(20)'>&#9995;</button><button type=button onclick='a(21)'>&#128172;</button><button type=button onclick='a(22)'>&#128131;</button><button type=button onclick='a(23)'>&#128564;</button><button type=button onclick='a(24)'>&#128558;</button></div>
+          <div class=cg><button type=button onclick='a(20)'>&#9995;</button><button type=button onclick='a(21)'>&#128172;</button><button type=button onclick='a(22)'>&#128131;</button><button type=button onclick='a(23)'>&#128564;</button><button type=button onclick='a(24)'>&#128558;</button><button type=button onclick='a(25)'>&#129529;</button><button type=button onclick='a(26)'>&#128138;</button><button type=button onclick='a(27)'>&#127873;</button></div>
           <div class=inf>Caricia &middot; Que hable &middot; Bailar &middot; Dormir &middot; Susto</div>
           <div class=st><h4>&#128062; Estado de la mascota</h4>
           <div class=row><span class=l>&#127860; Comida</span><div class=bar><div id=b0 style='background:#ffb020'></div></div><em id=v0>-</em></div>
@@ -547,7 +568,7 @@ jobs:
           <button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           </div>
           <script>
-          var NE=['Redondeados','Cuadrados','Circulares','Ovalados altos','Ovalados anchos','Ciclope','Kawaii','Con pestañas','Robot'];
+          var NE=['Redondeados','Cuadrados','Circulares','Ovalados altos','Ovalados anchos','Ciclope','Kawaii','Con pestañas','Robot','Corazones','Estrellas'];
           var MD=['Tranquila','Feliz','Triste','Enojada','Con sueño','Sorprendida','Pensando','Guiñando','Canchera'];
           var IC=['💬','😊','😢','💢','😴','❗','🤔','😉','😎'];
           function g(i){return document.getElementById(i);}
@@ -864,6 +885,9 @@ jobs:
                   return ojo_mood_;
               }
               if (vida_on_) {
+                  if (enferma_) {
+                      return 2;   // enferma: triste
+                  }
                   if (energia_ < 25) {
                       return 4;   // cansada
                   }
@@ -1006,6 +1030,13 @@ jobs:
           }
 
           void OledDisplay::FinComer() {
+              if (!comer_asco_) {
+                  Sumar(0);
+                  if (caca_prox_ < 0 && cacas_ < 3) {
+                      caca_prox_ = ojo_tick_ + 600 * (8 + rand() % 20);
+                  }
+              }
+              Chiflar(comer_asco_ ? 9 : 4);
               if (comer_asco_) {
                   Reaccion(3, 25);
                   Decir("Puaj!", 25);
@@ -1023,7 +1054,56 @@ jobs:
           void OledDisplay::Accion(int a) {
               Interaccion();
               switch (a) {
+                  case 25:
+                      if (cacas_ > 0) {
+                          cacas_ = 0;
+                          DibujarCacas();
+                          cnt_[3]++;
+                          animo_ = c100(animo_ + 5);
+                          Reaccion(1, 30);
+                          Decir("Limpito!", 30);
+                          Chiflar(3);
+                          RevisarLogros();
+                      } else {
+                          Decir("Ya esta limpio", 30);
+                      }
+                      break;
+                  case 26:
+                      if (enferma_) {
+                          enferma_ = false;
+                          malestar_ = 0;
+                          cnt_[4]++;
+                          animo_ = c100(animo_ + 10);
+                          Reaccion(1, 40);
+                          ServoGesto(1);
+                          Decir("Me cure!", 40);
+                          Chiflar(8);
+                          RevisarLogros();
+                      } else {
+                          Decir("No estoy enferma", 35);
+                      }
+                      break;
+                  case 27:
+                      if (regalo_) {
+                          regalo_ = false;
+                          int r = rand() % 3;
+                          if (r == 0) {
+                              comida_ = c100(comida_ + 30);
+                          } else if (r == 1) {
+                              animo_ = c100(animo_ + 30);
+                          } else {
+                              energia_ = c100(energia_ + 30);
+                          }
+                          Reaccion(1, 50);
+                          ServoGesto(1);
+                          Decir(r == 0 ? "Regalo: comida!" : (r == 1 ? "Regalo: alegria!" : "Regalo: energia!"), 45);
+                          Chiflar(10);
+                      } else {
+                          Decir("Sin regalo aun", 30);
+                      }
+                      break;
                   case 20:
+                      Sumar(1);
                       Reaccion(1, 35);
                       ServoGesto(1);
                       animo_ = c100(animo_ + 5);
@@ -1061,19 +1141,29 @@ jobs:
                                                  {2093, 2093, 420}, {1976, 1976, 800}};
           static const NotaChifla CH_ESCALA[] = {{1047, 1047, 200}, {1175, 1175, 200}, {1319, 1319, 200}, {1397, 1397, 200},
                                                  {1568, 1568, 200}, {1760, 1760, 200}, {1976, 1976, 200}, {2093, 2093, 600}};
+          static const NotaChifla SN_FELIZ[] = {{1047, 1047, 110}, {1319, 1319, 110}, {1568, 1568, 220}};
+          static const NotaChifla SN_COMER[] = {{900, 900, 60}, {0, 0, 40}, {900, 900, 60}};
+          static const NotaChifla SN_HAMBRE[] = {{1200, 700, 300}, {0, 0, 60}, {1000, 600, 350}};
+          static const NotaChifla SN_CACA[] = {{400, 300, 120}, {0, 0, 40}, {300, 220, 220}};
+          static const NotaChifla SN_LOGRO[] = {{1047, 1047, 120}, {1319, 1319, 120}, {1568, 1568, 120}, {2093, 2093, 380}};
+          static const NotaChifla SN_CURAR[] = {{800, 1600, 200}, {1600, 1600, 150}, {0, 0, 30}, {1760, 1760, 260}};
+          static const NotaChifla SN_AY[] = {{1800, 900, 260}};
+          static const NotaChifla SN_REGALO[] = {{1319, 1319, 100}, {1568, 1568, 100}, {1319, 1319, 100}, {1568, 1568, 100}, {2093, 2093, 420}};
+          struct Melo { const NotaChifla* p; int n; bool vib; };
+          #define MELO(a, v) {a, (int)(sizeof(a) / sizeof((a)[0])), v}
+          static const Melo MELOS[] = {MELO(CH_FIU, true), MELO(CH_CUMPLE, true), MELO(CH_ESCALA, true), MELO(SN_FELIZ, false),
+                                       MELO(SN_COMER, false), MELO(SN_HAMBRE, false), MELO(SN_CACA, false), MELO(SN_LOGRO, false),
+                                       MELO(SN_CURAR, false), MELO(SN_AY, false), MELO(SN_REGALO, false)};
           static std::atomic<bool> g_chiflando{false};
 
           static void ChiflidoTarea(void* arg) {
               int melodia = (int)(intptr_t)arg;
-              const NotaChifla* notas = CH_FIU;
-              int n = sizeof(CH_FIU) / sizeof(CH_FIU[0]);
-              if (melodia == 1) {
-                  notas = CH_CUMPLE;
-                  n = sizeof(CH_CUMPLE) / sizeof(CH_CUMPLE[0]);
-              } else if (melodia == 2) {
-                  notas = CH_ESCALA;
-                  n = sizeof(CH_ESCALA) / sizeof(CH_ESCALA[0]);
+              if (melodia < 0 || melodia >= (int)(sizeof(MELOS) / sizeof(MELOS[0]))) {
+                  melodia = 0;
               }
+              const NotaChifla* notas = MELOS[melodia].p;
+              int n = MELOS[melodia].n;
+              float vibr = MELOS[melodia].vib ? 0.012f : 0.0f;
               auto codec = Board::GetInstance().GetAudioCodec();
               int sr = codec->output_sample_rate();
               codec->EnableOutput(true);
@@ -1091,7 +1181,7 @@ jobs:
                           if (notas[i].f0 > 0) {
                               float f = notas[i].f0 + (notas[i].f1 - notas[i].f0) * t;
                               vib += 2.0f * 3.14159265f * 6.0f / (float)sr;
-                              f *= 1.0f + 0.012f * sinf(vib);
+                              f *= 1.0f + vibr * sinf(vib);
                               fase += 2.0f * 3.14159265f * f / (float)sr;
                               float env = 1.0f;
                               int ms_desde = (hecho + k) * 1000 / sr;
@@ -1125,7 +1215,9 @@ jobs:
                   g_chiflando = false;
                   return;
               }
-              ult_inter_ = ojo_tick_;
+              if (melodia < 3) {
+                  ult_inter_ = ojo_tick_;
+              }
               if (xTaskCreate(ChiflidoTarea, "chifla", 4096, (void*)(intptr_t)melodia, 3, nullptr) != pdPASS) {
                   g_chiflando = false;
               }
@@ -1192,6 +1284,21 @@ jobs:
                   nvs_set_u8(h, "energia", (uint8_t)energia_);
                   nvs_set_u8(h, "animo", (uint8_t)animo_);
                   nvs_set_u8(h, "atencion", (uint8_t)atencion_);
+                  nvs_set_u32(h, "edad", (uint32_t)edad_min_);
+                  nvs_set_u8(h, "enf", enferma_ ? 1 : 0);
+                  for (int i = 0; i < 5; i++) {
+                      char k[4] = {'c', (char)('0' + i), 0, 0};
+                      nvs_set_u16(h, k, (uint16_t)(cnt_[i] > 65000 ? 65000 : cnt_[i]));
+                  }
+                  nvs_set_u8(h, "racha", (uint8_t)(racha_ > 250 ? 250 : racha_));
+                  nvs_set_u8(h, "logros", (uint8_t)logros_);
+                  nvs_set_u32(h, "dia", (uint32_t)dia_meta_);
+                  nvs_set_u8(h, "regalo", regalo_ ? 1 : 0);
+                  nvs_set_u8(h, "mok", meta_ok_ ? 1 : 0);
+                  for (int i = 0; i < 3; i++) {
+                      char k[4] = {'m', (char)('0' + i), 0, 0};
+                      nvs_set_u8(h, k, (uint8_t)(meta_[i] > 250 ? 250 : meta_[i]));
+                  }
                   nvs_commit(h);
                   nvs_close(h);
               }
@@ -1313,6 +1420,7 @@ jobs:
                           animo_ = c100(animo_ + (animo_ > 60 ? -0.3f : 0.3f));
                       }
                   }
+                  TickCuidados();
                   ActualizarOjos();
               }
               if (ojo_tick_ >= guardar_prox_) {
@@ -1411,7 +1519,7 @@ jobs:
               {"Comer", "Juegos", "Cuidar", "Cantar", "Bailar", "Info", "Salir", nullptr},
               {"Fruta", "Burger", "Helado", "Sopa", "Chile", "Mate", "Atras", nullptr},
               {"Reflejos", "Simon", "Dino", "Atras", nullptr, nullptr, nullptr, nullptr},
-              {"Acariciar", "Dormir", "Susto", "Atras", nullptr, nullptr, nullptr, nullptr},
+              {"Acariciar", "Dormir", "Susto", "Limpiar", "Medicina", "Regalo", "Atras", nullptr},
           };
           static int menu_n(int id) {
               int n = 0;
@@ -1564,6 +1672,8 @@ jobs:
 
           void OledDisplay::FinJuego(int p) {
               SalirModo();
+              Sumar(2);
+              Chiflar(p >= 2 ? 3 : 9);
               animo_ = c100(animo_ + 2 * p);
               atencion_ = c100(atencion_ + 3 * p);
               energia_ = c100(energia_ - 2);
@@ -1590,8 +1700,10 @@ jobs:
                       case 4: SalirModo(); accion_pedida_ = 22; break;
                       case 5: {
                           SalirModo();
-                          char b[56];
-                          snprintf(b, sizeof(b), "Comida %d  Animo %d\nEnergia %d  Atenc %d", (int)comida_, (int)animo_, (int)energia_, (int)atencion_);
+                          char b[96];
+                          static const char* const ET[3] = {"Bebe", "Joven", "Adulta"};
+                          snprintf(b, sizeof(b), "Comida %d  Animo %d\nEnergia %d  Atenc %d\n%s  Racha %d", (int)comida_, (int)animo_, (int)energia_, (int)atencion_,
+                                   enferma_ ? "Enferma" : ET[etapa_], racha_);
                           MostrarTexto(b, 60);
                           break;
                       }
@@ -1615,6 +1727,9 @@ jobs:
                   if (menu_sel_ == 0) { SalirModo(); accion_pedida_ = 20; }
                   else if (menu_sel_ == 1) { SalirModo(); accion_pedida_ = 23; }
                   else if (menu_sel_ == 2) { SalirModo(); accion_pedida_ = 24; }
+                  else if (menu_sel_ == 3) { SalirModo(); accion_pedida_ = 25; }
+                  else if (menu_sel_ == 4) { SalirModo(); accion_pedida_ = 26; }
+                  else if (menu_sel_ == 5) { SalirModo(); accion_pedida_ = 27; }
                   else { menu_id_ = 0; menu_sel_ = 2; RedibujarMenu(); }
               }
           }
@@ -2487,7 +2602,206 @@ jobs:
                   lv_obj_set_pos(p, px, ey - hh - 1);
                   lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
               }
+              // corazones y estrellas: se dibujan con rectangulos y reemplazan al ojo
+              static const int HC[9][4] = {{1, 2, 0, 1}, {6, 2, 0, 1}, {0, 4, 1, 1}, {5, 4, 1, 1}, {0, 9, 2, 2}, {1, 7, 4, 1}, {2, 5, 5, 1}, {3, 3, 6, 1}, {4, 1, 7, 1}};
+              static const int SC[9][4] = {{4, 1, 0, 1}, {3, 3, 1, 1}, {0, 9, 2, 1}, {1, 7, 3, 1}, {2, 5, 4, 1}, {1, 3, 5, 1}, {5, 3, 5, 1}, {1, 2, 6, 1}, {6, 2, 6, 1}};
+              bool formas = (ojo_estilo_ == 9 || ojo_estilo_ == 10) && !comiendo && !cerrados && hl >= 14 && hr >= 14;
+              if (formas) {
+                  lv_obj_add_flag(eye_l_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(eye_r_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(lid_l_t_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(lid_l_b_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(lid_r_t_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(lid_r_b_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(pup_l_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(pup_r_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(brillo_l_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(brillo_r_, LV_OBJ_FLAG_HIDDEN);
+              } else {
+                  lv_obj_remove_flag(eye_l_, LV_OBJ_FLAG_HIDDEN);
+              }
+              for (int lado = 0; lado < 2; lado++) {
+                  if (!formas) {
+                      for (int i = 0; i < 9; i++) {
+                          lv_obj_add_flag(forma_[lado][i], LV_OBJ_FLAG_HIDDEN);
+                      }
+                      continue;
+                  }
+                  int eh = lado == 0 ? hl : hr;
+                  int u = std::max(2, std::min(std::min(eh, 44) / 9, 5));
+                  int cx = (lado == 0 ? width_ / 2 - sep : width_ / 2 + sep) + mx;
+                  int x0 = cx - 9 * u / 2;
+                  int y0 = ceny - 4 * u;
+                  for (int i = 0; i < 9; i++) {
+                      const int* r = ojo_estilo_ == 9 ? HC[i] : SC[i];
+                      lv_obj_set_size(forma_[lado][i], r[1] * u, r[3] * u);
+                      lv_obj_set_pos(forma_[lado][i], x0 + r[0] * u, y0 + r[2] * u);
+                      lv_obj_remove_flag(forma_[lado][i], LV_OBJ_FLAG_HIDDEN);
+                  }
+              }
               PonerComida();
+          }
+
+          // ---------- vida avanzada: edad, caca, enfermedad, metas y logros ----------
+          static int hoy_dia() {
+              time_t t = time(nullptr);
+              return t > 1700000000 ? (int)((t - 10800) / 86400) : 0;   // dia local (UTC-3)
+          }
+
+          void OledDisplay::DibujarCacas() {
+              for (int k = 0; k < 3; k++) {
+                  for (int i = 0; i < 3; i++) {
+                      lv_obj_t* o = caca_o_[k][i];
+                      if (o == nullptr) {
+                          continue;
+                      }
+                      if (k >= cacas_ || height_ < 48) {
+                          lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+                          continue;
+                      }
+                      int w = 7 - 2 * i;
+                      int bx = width_ - 28 + k * 9;
+                      lv_obj_set_size(o, w, 2);
+                      lv_obj_set_pos(o, bx + (7 - w) / 2, height_ - 3 - 2 * i - i);
+                      lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+                  }
+              }
+          }
+
+          void OledDisplay::RevisarLogros() {
+              static const char* const N[8] = {"Comelona", "Mimosa", "Jugadora", "Limpia", "Sanadora", "Racha 3", "Adulta", "Racha 7"};
+              bool ok[8] = {cnt_[0] >= 20, cnt_[1] >= 20, cnt_[2] >= 10, cnt_[3] >= 10, cnt_[4] >= 3, racha_ >= 3, etapa_ >= 2, racha_ >= 7};
+              for (int i = 0; i < 8; i++) {
+                  if (ok[i] && !(logros_ & (1 << i))) {
+                      logros_ |= (1 << i);
+                      char b[40];
+                      snprintf(b, sizeof(b), "Logro: %s!", N[i]);
+                      Decir(b, 50);
+                      Reaccion(1, 50);
+                      Chiflar(7);
+                      break;
+                  }
+              }
+          }
+
+          void OledDisplay::Sumar(int tipo) {
+              if (tipo < 0 || tipo > 2) {
+                  return;
+              }
+              cnt_[tipo]++;
+              int dia = hoy_dia();
+              if (dia != 0 && dia != dia_meta_) {
+                  if (dia_meta_ != 0 && (!meta_ok_ || dia - dia_meta_ > 1)) {
+                      racha_ = 0;
+                  }
+                  dia_meta_ = dia;
+                  meta_[0] = meta_[1] = meta_[2] = 0;
+                  meta_ok_ = false;
+              }
+              meta_[tipo]++;
+              if (!meta_ok_ && meta_[0] >= 3 && meta_[1] >= 3 && meta_[2] >= 2) {
+                  meta_ok_ = true;
+                  racha_++;
+                  regalo_ = true;
+                  Decir("Metas del dia!", 50);
+                  Reaccion(1, 50);
+                  ServoGesto(1);
+                  Chiflar(7);
+              }
+              RevisarLogros();
+          }
+
+          void OledDisplay::TickCuidados() {
+              edad_min_++;
+              int et = edad_min_ < 1440 ? 0 : (edad_min_ < 4320 ? 1 : 2);
+              if (et != etapa_) {
+                  etapa_ = et;
+                  Decir("Crecio!", 50);
+                  Reaccion(1, 50);
+                  ServoGesto(1);
+                  Chiflar(7);
+                  RevisarLogros();
+              }
+              if (etapa_ == 0 && !dormida_) {
+                  comida_ = c100(comida_ - 0.3f);   // los bebes tienen mas hambre
+              }
+              if (caca_prox_ >= 0 && ojo_tick_ >= caca_prox_ && !dormida_) {
+                  caca_prox_ = -1;
+                  if (cacas_ < 3) {
+                      cacas_++;
+                      DibujarCacas();
+                      Decir("Hice caca!", 40);
+                      Chiflar(6);
+                  }
+              }
+              if (cacas_ > 0) {
+                  animo_ = c100(animo_ - 0.5f * cacas_);
+              }
+              bool mal = comida_ < 8 || cacas_ >= 3 || energia_ < 3;
+              if (!enferma_) {
+                  if (mal) {
+                      malestar_ += 6;
+                  } else if (malestar_ > 0) {
+                      malestar_ = malestar_ > 12 ? malestar_ - 12 : 0;
+                  }
+                  if (malestar_ > 100) {
+                      enferma_ = true;
+                      malestar_ = 0;
+                      Decir("Estoy enferma...", 50);
+                      Chiflar(5);
+                  }
+              } else {
+                  animo_ = c100(animo_ - 4.8f);
+                  energia_ = c100(energia_ - 1.8f);
+                  if (rand() % 4 == 0) {
+                      Decir("No me siento bien", 40);
+                  }
+              }
+          }
+
+          void OledDisplay::CargarVida2() {
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READONLY, &h) != ESP_OK) {
+                  return;
+              }
+              uint32_t e = 0, d = 0;
+              uint8_t b = 0;
+              uint16_t c = 0;
+              if (nvs_get_u32(h, "edad", &e) == ESP_OK) {
+                  edad_min_ = (int)e;
+              }
+              etapa_ = edad_min_ < 1440 ? 0 : (edad_min_ < 4320 ? 1 : 2);
+              if (nvs_get_u8(h, "enf", &b) == ESP_OK) {
+                  enferma_ = b != 0;
+              }
+              for (int i = 0; i < 5; i++) {
+                  char k[4] = {'c', (char)('0' + i), 0, 0};
+                  if (nvs_get_u16(h, k, &c) == ESP_OK) {
+                      cnt_[i] = c;
+                  }
+              }
+              if (nvs_get_u8(h, "racha", &b) == ESP_OK) {
+                  racha_ = b;
+              }
+              if (nvs_get_u8(h, "logros", &b) == ESP_OK) {
+                  logros_ = b;
+              }
+              if (nvs_get_u32(h, "dia", &d) == ESP_OK) {
+                  dia_meta_ = (int)d;
+              }
+              if (nvs_get_u8(h, "regalo", &b) == ESP_OK) {
+                  regalo_ = b != 0;
+              }
+              if (nvs_get_u8(h, "mok", &b) == ESP_OK) {
+                  meta_ok_ = b != 0;
+              }
+              for (int i = 0; i < 3; i++) {
+                  char k[4] = {'m', (char)('0' + i), 0, 0};
+                  if (nvs_get_u8(h, k, &b) == ESP_OK) {
+                      meta_[i] = b;
+                  }
+              }
+              nvs_close(h);
           }
 
           void OledDisplay::TickGesto() {
@@ -2561,7 +2875,7 @@ jobs:
               nvs_handle_t nh;
               if (nvs_open("mascota", NVS_READONLY, &nh) == ESP_OK) {
                   uint8_t v = 0;
-                  if (nvs_get_u8(nh, "estilo", &v) == ESP_OK && v <= 8) {
+                  if (nvs_get_u8(nh, "estilo", &v) == ESP_OK && v <= 10) {
                       ojo_estilo_ = v;
                   }
                   uint8_t sv = 1, lu = 1, ir = 1, vi = 1, vz = 1, hb = 1, es = 1;
@@ -2640,6 +2954,19 @@ jobs:
                   comida_p_[i] = crear(cara_, true);
                   lv_obj_add_flag(comida_p_[i], LV_OBJ_FLAG_HIDDEN);
               }
+              for (int l = 0; l < 2; l++) {
+                  for (int i = 0; i < 9; i++) {
+                      forma_[l][i] = crear(cara_, true);
+                      lv_obj_add_flag(forma_[l][i], LV_OBJ_FLAG_HIDDEN);
+                  }
+              }
+              for (int k = 0; k < 3; k++) {
+                  for (int i = 0; i < 3; i++) {
+                      caca_o_[k][i] = crear(cara_, true);
+                      lv_obj_set_style_radius(caca_o_[k][i], 1, 0);
+                      lv_obj_add_flag(caca_o_[k][i], LV_OBJ_FLAG_HIDDEN);
+                  }
+              }
               for (int i = 0; i < 5; i++) {
                   bocado_p_[i] = crear(cara_, false);
                   lv_obj_set_style_radius(bocado_p_[i], LV_RADIUS_CIRCLE, 0);
@@ -2658,6 +2985,7 @@ jobs:
               lv_label_set_text(burbuja_txt_, "");
               lv_obj_center(burbuja_txt_);
 
+              CargarVida2();
               CrearMenu();
 
               // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
@@ -2800,7 +3128,7 @@ jobs:
                   if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
                       httpd_query_key_value(q, "v", v, sizeof(v)) == ESP_OK) {
                       int n = atoi(v);
-                      if (n >= 0 && n <= 8) {
+                      if (n >= 0 && n <= 10) {
                           d->ojo_estilo_ = n;
                           d->GuardarEstilo();
                           DisplayLockGuard lock(d);
@@ -2848,7 +3176,7 @@ jobs:
                       int c = atoi(v);
                       if (c >= 10 && c <= 14) {
                           d->comer_pedido_ = c - 10;
-                      } else if (c >= 20 && c <= 24) {
+                      } else if (c >= 20 && c <= 27) {
                           d->accion_pedida_ = c;
                       }
                   }
@@ -2921,7 +3249,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <ctime>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
