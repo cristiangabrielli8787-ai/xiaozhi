@@ -347,7 +347,7 @@ jobs:
               lv_obj_t* jbox_ = nullptr;
               lv_obj_t* jt1_ = nullptr;
               lv_obj_t* jt2_ = nullptr;
-              lv_obj_t* jp_[26] = {};
+              lv_obj_t* jp_[32] = {};
               int modo_ = 0;          // 0 nada, 1 menu, 2 reflejos, 3 simon, 4 dino, 5 mate
               int menu_id_ = 0;
               int menu_sel_ = 0;
@@ -471,7 +471,33 @@ jobs:
               void TickCuidados();
               void DibujarCacas();
               void CargarVida2();
-              void Chiflar(int melodia);
+              void Chiflar(int melodia, bool forzar = false);
+              // reloj, alarma, recordatorios y horario de dormir
+              int tz_horas_ = -3;
+              int reloj_min_ = 10;          // 0 = nunca muestra el reloj
+              int al_on_ = 0, al_min_ = 420, al_dias_ = 0, al_mel_ = 0, al_habla_ = 1;
+              int hor_on_ = 0, hor_desde_ = 23, hor_hasta_ = 7;
+              int rec_min_[4] = {-1, -1, -1, -1};
+              int rec_tipo_[4] = {0, 0, 0, 0};
+              int ult_min_ = -1;
+              bool noche_ant_ = false;
+              int64_t reloj_t0_ = 0;
+              int reloj_pag_ = 0;
+              int reloj_min_dib_ = -1;
+              int64_t al_t0_ = 0, al_blink_ = 0, al_son_ = 0;
+              int al_inv_ = 0;
+              int tilt_prev_ = 0, tilt_cnt_ = 0;
+              int64_t tilt_ini_ = 0, tilt_deb_ = 0;
+              void IniciarReloj(int64_t t);
+              void RelojTick(bool aDown, bool bDown, int64_t t);
+              void DibujarHora(int h, int m, bool lit, int y0);
+              void IniciarAlarma(int64_t t);
+              void AlarmaTick(bool aDown, bool bDown, int64_t t);
+              void Recordar(int tipo);
+              void TickHora();
+              int* CfgPtr(const char* k, int& mn, int& mx);
+              bool Config(const char* k, int v);
+              void CargarCfg();
               void PonerComida();
               int MoodEfectivo();
               void PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h, int top, int bot, int dy, int rad);'''
@@ -519,6 +545,7 @@ jobs:
           .pn h3{margin:0 0 6px;font-size:22px;color:#ffd84a}
           .op{display:block;width:100%;margin:8px 0;padding:13px;font-size:17px;font-weight:bold;font-family:inherit;color:#fff;border:3px solid #6a4fd8;border-radius:14px;background:#241c6b;text-align:left}
           .op.on{border-color:#8cf05a;background:#2b5a2a}
+          .in{flex:1;min-width:0;padding:9px;font-size:16px;font-family:inherit;border-radius:10px;border:2px solid #6a4fd8;background:#241c6b;color:#fff}
           .bk{width:100%;display:block;margin:14px 0 0;padding:12px;font-size:17px;font-weight:bold;font-family:inherit;border:0;border-radius:14px;color:#fff;background:#4a3fb0}
           </style></head><body>
           <div class=cl style='left:4%;top:230px;width:90px;height:44px'></div><div class=cl style='right:4%;top:280px;width:70px;height:36px'></div><div class=gr></div>
@@ -542,7 +569,8 @@ jobs:
           <button type=button class='mb c' id=m1 onclick="t(1)"><i>&#128678;</i>Luces<small id=tg1></small></button>
           <button type=button class='mb y' id=m0 onclick="t(0)"><i>&#9881;&#65039;</i>Servo<small id=tg0></small></button>
           <button type=button class='mb k' id=m2 onclick="t(2)"><i>&#128225;</i>Infrarrojo<small id=tg2></small></button>
-          <button type=button class='mb l' id=m3 onclick="t(3)"><i>&#10084;&#65039;</i>Vida propia<small id=tg3></small></button></div>
+          <button type=button class='mb l' id=m3 onclick="t(3)"><i>&#10084;&#65039;</i>Vida propia<small id=tg3></small></button>
+          <button type=button class='mb p' onclick="go('p5')"><i>&#9200;</i>Reloj y alarma</button></div>
           <div class=rot>&#127860; Darle de comer</div>
           <div class=cg><button type=button onclick='a(10)'>&#127822;</button><button type=button onclick='a(11)'>&#127828;</button><button type=button onclick='a(12)'>&#127846;</button><button type=button onclick='a(13)'>&#127858;</button><button type=button onclick='a(14)'>&#127798;&#65039;</button></div>
           <div class=rot>&#10024; Hacer algo</div>
@@ -556,6 +584,25 @@ jobs:
           <div class=st><h4>&#127777;&#65039; Ambiente</h4><div class=inf style='font-size:20px'>Temperatura: <b id=tp>-</b><br>Humedad: <b id=hu>-</b></div></div>
           </div>
           <div class=pn id=p2><h3>&#128064; Ojos</h3><div id=lst></div><button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
+          <div class=pn id=p5><h3>&#9200; Reloj, alarma y horarios</h3>
+          <div class=inf>La hora la toma de internet. Si no la tiene todavia, nada de esto funciona.</div>
+          <div class=row><span class=l>Huso (UTC)</span><input class=in type=number id=c_tz min=-12 max=14 onchange="cf('tz',this.value)"></div>
+          <div class=row><span class=l>Mostrar reloj</span><select class=in id=c_ron onchange="cf('ron',this.value)"><option value=0>Nunca</option><option value=1>a 1 min</option><option value=2>a 2 min</option><option value=5>a 5 min</option><option value=10>a 10 min</option><option value=15>a 15 min</option><option value=30>a 30 min</option><option value=60>a 60 min</option></select></div>
+          <div class=inf>El reloj aparece cuando nadie la usa por ese rato. Cualquier boton o la mano lo sacan.</div>
+          <h3 style='margin-top:14px'>&#9200; Alarma</h3>
+          <button type=button class=op id=c_alon onclick="tg('alon')">Alarma: <span></span></button>
+          <div class=row><span class=l>Hora</span><input class=in type=time id=c_alm onchange="hm('alm',this.value)"></div>
+          <div class=row><span class=l>Dias</span><select class=in id=c_ald onchange="cf('ald',this.value)"><option value=0>Todos</option><option value=1>Lunes a viernes</option><option value=2>Fin de semana</option></select></div>
+          <div class=row><span class=l>Sonido</span><select class=in id=c_alme onchange="cf('alme',this.value)"><option value=0>Fiu fiu</option><option value=1>Cumpleanos</option><option value=2>Escala</option></select></div>
+          <button type=button class=op id=c_alh onclick="tg('alh')">Dice la hora con la IA: <span></span></button>
+          <div class=inf>Para pararla: cualquier boton, la mano frente al sensor, o sacudirla.</div>
+          <h3 style='margin-top:14px'>&#127769; Horario de dormir</h3>
+          <button type=button class=op id=c_hon onclick="tg('hon')">Se duerme de noche: <span></span></button>
+          <div class=row><span class=l>Desde (hora)</span><input class=in type=number id=c_hd min=0 max=23 onchange="cf('hd',this.value)"></div>
+          <div class=row><span class=l>Hasta (hora)</span><input class=in type=number id=c_hh min=0 max=23 onchange="cf('hh',this.value)"></div>
+          <h3 style='margin-top:14px'>&#128276; Recordatorios</h3>
+          <div id=rcs></div>
+          <button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p4><h3>&#128172; Habla</h3>
           <div class=inf>Cada tanto dice algo sola: aparece en la pantalla y, si la voz de la IA esta prendida, tambien lo dice en voz alta.</div>
           <button type=button class=op id=h0 onclick='hb(0)'>No habla sola</button>
@@ -587,6 +634,18 @@ jobs:
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
           g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t'],CV={};
+          function cf(k,v){fetch('/c?k='+k+'&v='+v).then(lg);}
+          function tg(k){cf(k,CV[k]==1?0:1);}
+          function hm(k,x){if(x==''){cf(k,-1);return;}var p=x.split(':');cf(k,parseInt(p[0])*60+parseInt(p[1]));}
+          function f2(n){return (n<10?'0':'')+n;}
+          function th(m){return m<0?'':f2(Math.floor(m/60))+':'+f2(m%60);}
+          var rh='';for(var i=0;i<4;i++){rh+="<div class=row><span class=l>Aviso "+(i+1)+"</span><input class=in type=time id=c_r"+i+"m onchange=\"hm('r"+i+"m',this.value)\"></div><div class=row><span class=l>Para</span><select class=in id=c_r"+i+"t onchange=\"cf('r"+i+"t',this.value)\"><option value=0>Comer</option><option value=1>Tomar agua</option><option value=2>Dormir</option><option value=3>Medicina</option><option value=4>Jugar</option></select></div>";}
+          g('rcs').innerHTML=rh+"<div class=inf>Dejá la hora vacía para apagar un aviso.</div>";
+          function lg(){fetch('/g').then(function(r){return r.text();}).then(function(x){var v=x.split(',');for(var i=0;i<CK.length;i++){var k=CK[i],n=parseInt(v[i]);CV[k]=n;var el=g('c_'+k);if(!el)continue;
+          if(el.tagName=='BUTTON'){el.className='op'+(n==1?' on':'');el.getElementsByTagName('span')[0].innerText=n==1?'ON':'OFF';}
+          else if(el.type=='time'){el.value=th(n);}else{el.value=n;}}});}
+          lg();
           setInterval(e,2000);e();
           </script></body></html>)HTML";
 
@@ -596,8 +655,23 @@ jobs:
           static const gpio_num_t PIN_LED_G = GPIO_NUM_33;
           static const gpio_num_t PIN_SERVO = GPIO_NUM_13;
           static const gpio_num_t PIN_IR = GPIO_NUM_34;     // FC-51: nivel bajo = hay algo adelante
+          static const gpio_num_t PIN_TILT = GPIO_NUM_32;   // SW-520D a GND (se usa para parar la alarma)
           static const gpio_num_t PIN_DHT = GPIO_NUM_23;    // DHT11 / KY-015
           static const int SERVO_AMPL_US = 320;             // cuanto se mueve a cada lado del centro (como en tu sketch)
+
+          static bool hora_local(int tz, int& h, int& m, int& wd) {
+              time_t t = time(nullptr);
+              if (t < 1700000000) {
+                  return false;
+              }
+              t += (time_t)tz * 3600;
+              struct tm tmv;
+              gmtime_r(&t, &tmv);
+              h = tmv.tm_hour;
+              m = tmv.tm_min;
+              wd = tmv.tm_wday;
+              return true;
+          }
 
           static float c100(float v) {
               return v < 0 ? 0 : (v > 100 ? 100 : v);
@@ -800,6 +874,11 @@ jobs:
               ir.pin_bit_mask = (1ULL << PIN_IR);
               ir.mode = GPIO_MODE_INPUT;
               gpio_config(&ir);
+              gpio_config_t tl = {};
+              tl.pin_bit_mask = (1ULL << PIN_TILT);
+              tl.mode = GPIO_MODE_INPUT;
+              tl.pull_up_en = GPIO_PULLUP_ENABLE;
+              gpio_config(&tl);
 
               ledc_timer_config_t tc = {};
               tc.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -1206,23 +1285,21 @@ jobs:
           }
           #endif
 
-          void OledDisplay::Chiflar(int melodia) {
+          void OledDisplay::Chiflar(int melodia, bool forzar) {
           #if MASCOTA_VOZ
-              if (!voz_on_ || g_chiflando.exchange(true)) {
+              if ((!voz_on_ && !forzar) || g_chiflando.exchange(true)) {
                   return;
               }
               if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
                   g_chiflando = false;
                   return;
               }
-              if (melodia < 3) {
-                  ult_inter_ = ojo_tick_;
-              }
               if (xTaskCreate(ChiflidoTarea, "chifla", 4096, (void*)(intptr_t)melodia, 3, nullptr) != pdPASS) {
                   g_chiflando = false;
               }
           #else
               (void)melodia;
+              (void)forzar;
           #endif
           }
 
@@ -1427,6 +1504,14 @@ jobs:
                   guardar_prox_ = ojo_tick_ + 6000;   // cada 10 minutos guarda como esta
                   GuardarVida();
               }
+              // sin que nadie la use por un rato: muestra el reloj
+              if (reloj_min_ > 0 && est == 0 && !ojo_oculto_ && (ojo_tick_ - ult_inter_) > reloj_min_ * 600) {
+                  int h0, m0, w0;
+                  if (hora_local(tz_horas_, h0, m0, w0)) {
+                      IniciarReloj(esp_timer_get_time() / 1000);
+                      return;
+                  }
+              }
               // se duerme si esta cansada y nadie le habla ni la toca por 10 minutos (o tras 30 minutos sin nadie)
               int ocio = ojo_tick_ - ult_inter_;
               if (!dormida_ && est == 0 && ((ocio > 6000 && energia_ < 70) || ocio > 18000)) {
@@ -1516,7 +1601,7 @@ jobs:
           static const gpio_num_t PIN_BTN_A = GPIO_NUM_18;
           static const gpio_num_t PIN_BTN_B = GPIO_NUM_19;
           static const char* const MENU_TXT[4][8] = {
-              {"Comer", "Juegos", "Cuidar", "Cantar", "Bailar", "Info", "Salir", nullptr},
+              {"Comer", "Juegos", "Cuidar", "Cantar", "Bailar", "Info", "Reloj", "Salir"},
               {"Fruta", "Burger", "Helado", "Sopa", "Chile", "Mate", "Atras", nullptr},
               {"Reflejos", "Simon", "Dino", "Atras", nullptr, nullptr, nullptr, nullptr},
               {"Acariciar", "Dormir", "Susto", "Limpiar", "Medicina", "Regalo", "Atras", nullptr},
@@ -1565,7 +1650,7 @@ jobs:
               lv_obj_set_style_text_color(jt2_, lv_color_black(), 0);
               lv_label_set_text(jt1_, "");
               lv_label_set_text(jt2_, "");
-              for (int i = 0; i < 26; i++) {
+              for (int i = 0; i < 32; i++) {
                   jp_[i] = nuevo_obj(jbox_, true);
                   lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
               }
@@ -1597,7 +1682,7 @@ jobs:
           }
 
           void OledDisplay::LimpiarPool() {
-              for (int i = 0; i < 26; i++) {
+              for (int i = 0; i < 32; i++) {
                   lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
               }
               lv_label_set_text(jt1_, "");
@@ -1707,6 +1792,7 @@ jobs:
                           MostrarTexto(b, 60);
                           break;
                       }
+                      case 6: IniciarReloj(t); break;
                       default: SalirModo(); break;
                   }
               } else if (menu_id_ == 1) {
@@ -2396,6 +2482,8 @@ jobs:
                   case 3: SimonTick(aDown, bDown, t); break;
                   case 4: DinoTick(a, b, t); break;
                   case 5: MateTick(aDown, bDown, t); break;
+                  case 6: RelojTick(aDown, bDown, t); break;
+                  case 7: AlarmaTick(aDown, bDown, t); break;
                   default: break;
               }
           }
@@ -2642,6 +2730,287 @@ jobs:
               PonerComida();
           }
 
+
+          // ================= reloj, alarma, recordatorios y horario =================
+          static const uint8_t SEG7[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};   // bits a b c d e f g
+
+          void OledDisplay::DibujarHora(int h, int m, bool lit, int y0) {
+              for (int i = 0; i < 32; i++) {
+                  lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
+              }
+              const int dw = 22, dh = 36, t = 5, gap = 4, cw = 6;
+              int total = 4 * dw + 2 * gap + 2 * gap + cw;
+              int x = (width_ - total) / 2;
+              int vh = (dh - 2 * t) / 2;
+              int digs[4] = {h / 10, h % 10, m / 10, m % 10};
+              int n = 0;
+              for (int k = 0; k < 4; k++) {
+                  if (k == 2) {
+                      Rect(n++, x, y0 + dh / 3 - 2, cw, cw, 1, lit);
+                      Rect(n++, x, y0 + 2 * dh / 3 - 3, cw, cw, 1, lit);
+                      x += cw + gap;
+                  }
+                  int sg = SEG7[digs[k]];
+                  if (sg & 1) Rect(n++, x, y0, dw, t, 1, lit);                                   // a
+                  if (sg & 2) Rect(n++, x + dw - t, y0 + t, t, vh, 1, lit);                      // b
+                  if (sg & 4) Rect(n++, x + dw - t, y0 + t + vh, t, vh, 1, lit);                     // c
+                  if (sg & 8) Rect(n++, x, y0 + dh - t, dw, t, 1, lit);                          // d
+                  if (sg & 16) Rect(n++, x, y0 + t + vh, t, vh, 1, lit);                             // e
+                  if (sg & 32) Rect(n++, x, y0 + t, t, vh, 1, lit);                              // f
+                  if (sg & 64) Rect(n++, x, y0 + (dh - t) / 2, dw, t, 1, lit);                   // g
+                  x += dw + gap;
+              }
+          }
+
+          void OledDisplay::IniciarReloj(int64_t t) {
+              g_mascota.bloqueo = true;
+              modo_ = 6;
+              reloj_t0_ = t;
+              reloj_pag_ = 0;
+              reloj_min_dib_ = -1;
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              MostrarJuego(true);
+              LimpiarPool();
+              LucesJuego(0, 0, 0);
+          }
+
+          void OledDisplay::RelojTick(bool aDown, bool bDown, int64_t t) {
+              if (aDown || bDown || ir_pres_ || Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
+                  SalirModo();
+                  return;
+              }
+              int h, m, wd;
+              if (!hora_local(tz_horas_, h, m, wd)) {
+                  SalirModo();
+                  return;
+              }
+              int pag = amb_ok_ ? (int)(((t - reloj_t0_) / 6000) % 2) : 0;
+              int clave = h * 60 + m + pag * 2000;
+              if (clave == reloj_min_dib_) {
+                  return;
+              }
+              reloj_min_dib_ = clave;
+              LimpiarPool();
+              if (pag == 0) {
+                  DibujarHora(h, m, true, 6);
+                  static const char* const DIA[7] = {"Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"};
+                  char b[24];
+                  snprintf(b, sizeof(b), "%s", DIA[wd % 7]);
+                  Etiq(jt1_, b, 0, 46, width_, LV_TEXT_ALIGN_CENTER);
+              } else {
+                  char b[24];
+                  snprintf(b, sizeof(b), "%.1f C", amb_t_);
+                  Etiq(jt1_, b, 0, 12, width_, LV_TEXT_ALIGN_CENTER);
+                  snprintf(b, sizeof(b), "Hum %d%%", amb_h_);
+                  Etiq(jt2_, b, 0, 34, width_, LV_TEXT_ALIGN_CENTER);
+              }
+          }
+
+          void OledDisplay::IniciarAlarma(int64_t t) {
+              if (modo_ != 0) {
+                  SalirModo();
+              }
+              g_mascota.bloqueo = true;
+              modo_ = 7;
+              dormida_ = false;
+              al_t0_ = t;
+              al_blink_ = 0;
+              al_son_ = 0;
+              al_inv_ = 0;
+              tilt_cnt_ = 0;
+              tilt_prev_ = gpio_get_level(PIN_TILT) == 0 ? 1 : 0;
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              MostrarJuego(true);
+              LimpiarPool();
+          #if MASCOTA_VOZ
+              if (al_habla_ && Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
+                  int h, m, wd;
+                  char cue[200];
+                  if (hora_local(tz_horas_, h, m, wd)) {
+                      snprintf(cue, sizeof(cue), "Son las %d y %02d. Despertá a tu dueño con alegría, decile la hora en una frase corta.", h, m);
+                      ult_voz_ = ojo_tick_;
+                      Application::GetInstance().WakeWordInvoke(cue);
+                  }
+              }
+          #endif
+          }
+
+          void OledDisplay::AlarmaTick(bool aDown, bool bDown, int64_t t) {
+              bool parar = aDown || bDown || ir_pres_ || (t - al_t0_) > 120000;
+              // sacudirla (sensor de inclinacion): 6 cambios en menos de un segundo y medio
+              int v = gpio_get_level(PIN_TILT) == 0 ? 1 : 0;
+              if (v != tilt_prev_ && t - tilt_deb_ > 25) {
+                  tilt_prev_ = v;
+                  tilt_deb_ = t;
+                  if (tilt_cnt_ == 0 || t - tilt_ini_ > 1500) {
+                      tilt_ini_ = t;
+                      tilt_cnt_ = 0;
+                  }
+                  tilt_cnt_++;
+                  if (tilt_cnt_ >= 6) {
+                      parar = true;
+                  }
+              }
+              if (parar) {
+                  SalirModo();
+                  animo_ = c100(animo_ + 3);
+                  Reaccion(1, 40);
+                  ServoGesto(1);
+                  Decir("Buen dia!", 40);
+                  return;
+              }
+              if (t - al_blink_ >= 500) {
+                  al_blink_ = t;
+                  al_inv_++;
+                  int h, m, wd;
+                  if (hora_local(tz_horas_, h, m, wd)) {
+                      DibujarHora(h, m, (al_inv_ % 2) == 0, 6);
+                  }
+                  Etiq(jt1_, "Despertate!", 0, 46, width_, LV_TEXT_ALIGN_CENTER);
+                  LucesJuego(al_inv_ % 3 == 0, al_inv_ % 3 == 1, al_inv_ % 3 == 2);
+              }
+              if (t - al_son_ >= 2200) {
+                  al_son_ = t;
+                  Chiflar(al_mel_ >= 0 && al_mel_ <= 2 ? al_mel_ : 0, true);
+                  ServoGesto(3);
+              }
+          }
+
+          void OledDisplay::Recordar(int tipo) {
+              static const char* const TXT[5] = {"Hora de comer!", "Toma agua!", "Hora de dormir", "La medicina!", "Vamos a jugar!"};
+              if (tipo < 0 || tipo > 4) {
+                  return;
+              }
+              if (modo_ != 0) {
+                  SalirModo();
+              }
+              Interaccion();
+              dormida_ = tipo == 2;
+              Reaccion(5, 60);
+              ServoGesto(2);
+              Decir(TXT[tipo], 80);
+              Chiflar(5, true);
+          #if MASCOTA_VOZ
+              static const char* const CUE[5] = {
+                  "Recordale a tu dueño con una frase corta que es hora de comer.",
+                  "Recordale a tu dueño con una frase corta que tome agua.",
+                  "Decile a tu dueño con una frase corta que es hora de ir a dormir.",
+                  "Recordale a tu dueño con una frase corta que tome su medicina.",
+                  "Invitá a tu dueño a jugar con una frase corta."};
+              if (voz_on_ && Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
+                  ult_voz_ = ojo_tick_;
+                  Application::GetInstance().WakeWordInvoke(CUE[tipo]);
+              }
+          #endif
+          }
+
+          void OledDisplay::TickHora() {
+              int h, m, wd;
+              if (!hora_local(tz_horas_, h, m, wd)) {
+                  return;
+              }
+              bool noche = false;
+              if (hor_on_ && hor_desde_ != hor_hasta_) {
+                  noche = hor_desde_ < hor_hasta_ ? (h >= hor_desde_ && h < hor_hasta_) : (h >= hor_desde_ || h < hor_hasta_);
+              }
+              if (noche && !noche_ant_ && modo_ == 0 && vida_on_) {
+                  dormida_ = true;
+                  ActualizarOjos();
+              }
+              if (!noche && noche_ant_ && dormida_) {
+                  dormida_ = false;
+                  ult_inter_ = ojo_tick_;
+                  Reaccion(4, 20);
+                  ActualizarOjos();
+              }
+              noche_ant_ = noche;
+              int mm = h * 60 + m;
+              if (mm == ult_min_) {
+                  return;
+              }
+              ult_min_ = mm;
+              bool dia_ok = al_dias_ == 0 || (al_dias_ == 1 && wd >= 1 && wd <= 5) || (al_dias_ == 2 && (wd == 0 || wd == 6));
+              if (al_on_ && mm == al_min_ && dia_ok) {
+                  IniciarAlarma(esp_timer_get_time() / 1000);
+                  return;
+              }
+              for (int r = 0; r < 4; r++) {
+                  if (rec_min_[r] == mm) {
+                      Recordar(rec_tipo_[r]);
+                      break;
+                  }
+              }
+          }
+
+          // ---------- ajustes que llegan desde la pagina ----------
+          static const char* const CFG_K[] = {"ron", "tz", "alon", "alm", "ald", "alme", "alh", "hon", "hd", "hh",
+                                              "r0m", "r0t", "r1m", "r1t", "r2m", "r2t", "r3m", "r3t"};
+          #define CFG_N ((int)(sizeof(CFG_K) / sizeof(CFG_K[0])))
+
+          int* OledDisplay::CfgPtr(const char* k, int& mn, int& mx) {
+              mn = 0;
+              mx = 1;
+              if (strcmp(k, "ron") == 0) { mx = 60; return &reloj_min_; }
+              if (strcmp(k, "tz") == 0) { mn = -12; mx = 14; return &tz_horas_; }
+              if (strcmp(k, "alon") == 0) { return &al_on_; }
+              if (strcmp(k, "alm") == 0) { mx = 1439; return &al_min_; }
+              if (strcmp(k, "ald") == 0) { mx = 2; return &al_dias_; }
+              if (strcmp(k, "alme") == 0) { mx = 2; return &al_mel_; }
+              if (strcmp(k, "alh") == 0) { return &al_habla_; }
+              if (strcmp(k, "hon") == 0) { return &hor_on_; }
+              if (strcmp(k, "hd") == 0) { mx = 23; return &hor_desde_; }
+              if (strcmp(k, "hh") == 0) { mx = 23; return &hor_hasta_; }
+              if (k[0] == 'r' && k[1] >= '0' && k[1] <= '3' && (k[2] == 'm' || k[2] == 't') && k[3] == 0) {
+                  int i = k[1] - '0';
+                  if (k[2] == 'm') { mn = -1; mx = 1439; return &rec_min_[i]; }
+                  mx = 4;
+                  return &rec_tipo_[i];
+              }
+              return nullptr;
+          }
+
+          bool OledDisplay::Config(const char* k, int v) {
+              int mn, mx;
+              int* p = CfgPtr(k, mn, mx);
+              if (p == nullptr || v < mn || v > mx) {
+                  return false;
+              }
+              *p = v;
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READWRITE, &h) == ESP_OK) {
+                  char nk[12];
+                  snprintf(nk, sizeof(nk), "cfg_%s", k);
+                  nvs_set_u32(h, nk, (uint32_t)(v + 100));
+                  nvs_commit(h);
+                  nvs_close(h);
+              }
+              if (strcmp(k, "alon") == 0 || strcmp(k, "alm") == 0 || strcmp(k, "ald") == 0) {
+                  ult_min_ = -1;
+              }
+              return true;
+          }
+
+          void OledDisplay::CargarCfg() {
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READONLY, &h) != ESP_OK) {
+                  return;
+              }
+              for (int i = 0; i < CFG_N; i++) {
+                  int mn, mx;
+                  int* p = CfgPtr(CFG_K[i], mn, mx);
+                  char nk[12];
+                  snprintf(nk, sizeof(nk), "cfg_%s", CFG_K[i]);
+                  uint32_t v = 0;
+                  if (p != nullptr && nvs_get_u32(h, nk, &v) == ESP_OK) {
+                      int x = (int)v - 100;
+                      if (x >= mn && x <= mx) {
+                          *p = x;
+                      }
+                  }
+              }
+              nvs_close(h);
+          }
+
           // ---------- vida avanzada: edad, caca, enfermedad, metas y logros ----------
           static int hoy_dia() {
               time_t t = time(nullptr);
@@ -2878,7 +3247,7 @@ jobs:
                   if (nvs_get_u8(nh, "estilo", &v) == ESP_OK && v <= 10) {
                       ojo_estilo_ = v;
                   }
-                  uint8_t sv = 1, lu = 1, ir = 1, vi = 1, vz = 1, hb = 1, es = 1;
+                  uint8_t sv = 1, lu = 1, ir = 1, vi = 1, vz = 1, hb = 2, es = 0;
                   nvs_get_u8(nh, "servo", &sv);
                   nvs_get_u8(nh, "luces", &lu);
                   nvs_get_u8(nh, "ir", &ir);
@@ -2986,6 +3355,7 @@ jobs:
               lv_obj_center(burbuja_txt_);
 
               CargarVida2();
+              CargarCfg();
               CrearMenu();
 
               // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
@@ -3038,6 +3408,9 @@ jobs:
                   }
               }
               ojo_tick_++;
+              if (ojo_tick_ % 10 == 0) {
+                  TickHora();
+              }
               if (modo_ < 2) {
                   LucesEstado(est);
               }
@@ -3060,6 +3433,12 @@ jobs:
                   TickVida(est);
               } else {
                   ir_evento_ = 0;
+                  if (modo_ == 6 && vida_on_ && ojo_tick_ % 600 == 0) {
+                      energia_ = c100(energia_ - 0.7f);
+                      comida_ = c100(comida_ - 0.6f);
+                      atencion_ = c100(atencion_ - 1.2f);
+                      TickCuidados();
+                  }
               }
               TickGesto();
               // la mirada se mueve suave hacia donde quiere mirar
@@ -3093,6 +3472,7 @@ jobs:
               }
               httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
               cfg.stack_size = 6144;
+              cfg.max_uri_handlers = 12;
               cfg.lru_purge_enable = true;
               httpd_handle_t srv = nullptr;
               if (httpd_start(&srv, &cfg) != ESP_OK) {
@@ -3183,14 +3563,38 @@ jobs:
                   return httpd_resp_send(r, "ok", 2);
               };
 
+              auto cambiar_cfg = [](httpd_req_t* r) -> esp_err_t {
+                  auto* d = static_cast<OledDisplay*>(r->user_ctx);
+                  char q[64] = {0};
+                  char k[8] = {0};
+                  char v[12] = {0};
+                  if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
+                      httpd_query_key_value(q, "k", k, sizeof(k)) == ESP_OK &&
+                      httpd_query_key_value(q, "v", v, sizeof(v)) == ESP_OK) {
+                      d->Config(k, atoi(v));
+                  }
+                  return httpd_resp_send(r, "ok", 2);
+              };
+              auto leer_cfg = [](httpd_req_t* r) -> esp_err_t {
+                  auto* d = static_cast<OledDisplay*>(r->user_ctx);
+                  char b[160];
+                  int n = 0;
+                  for (int i = 0; i < CFG_N; i++) {
+                      int mn, mx;
+                      int* p = d->CfgPtr(CFG_K[i], mn, mx);
+                      n += snprintf(b + n, sizeof(b) - n, i ? ",%d" : "%d", p != nullptr ? *p : 0);
+                  }
+                  httpd_resp_set_type(r, "text/plain");
+                  return httpd_resp_send(r, b, n);
+              };
               struct Ruta {
                   const char* uri;
                   esp_err_t (*fn)(httpd_req_t*);
               };
-              const Ruta rutas[6] = {
-                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion},
+              const Ruta rutas[8] = {
+                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg},
               };
-              for (int i = 0; i < 6; i++) {
+              for (int i = 0; i < 8; i++) {
                   httpd_uri_t u = {};
                   u.uri = rutas[i].uri;
                   u.method = HTTP_GET;
