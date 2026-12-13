@@ -293,6 +293,8 @@ jobs:
               bool ir_on_ = true;
               bool vida_on_ = true;
               bool voz_on_ = true;
+              bool escucha_on_ = true;   // siempre escuchando: reabre la conversacion sola
+              int escucha_prox_ = 300;
               int habla_modo_ = 1;      // 0 nunca, 1 a veces, 2 seguido
               int habla_prox_ = 1200;
               int ult_voz_ = -100000;
@@ -444,6 +446,8 @@ jobs:
           <button type=button class=op id=h1 onclick='hb(1)'>A veces (cada 2 o 3 minutos)</button>
           <button type=button class=op id=h2 onclick='hb(2)'>Seguido (cada minuto)</button>
           <button type=button class=op id=m4 onclick='t(4)'>Voz de la IA: <span id=tg4></span></button>
+          <button type=button class=op id=m5 onclick='t(5)'>Siempre escuchando: <span id=tg5></span></button>
+          <div class=inf>Con "Siempre escuchando" no hace falta apretar el boton: la conversacion queda abierta y se vuelve a abrir sola. Para que solo te conteste cuando le decis Tadi, agregale al rol del agente la frase que te pase.</div>
           <button type=button class=bk onclick="a(21)">&#128172; Que hable ahora</button>
           <button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           </div>
@@ -463,8 +467,9 @@ jobs:
           var m=parseInt(v[4]),d=v[5]=='1';g('mt').innerText=d?'Durmiendo':MD[m];g('bu').innerText=d?'💤':IC[m];
           var fe=(d||m==1||m==4||m==7);g('e1').style.display=fe?'none':'inline';g('e2').style.display=fe?'inline':'none';
           for(var i=0;i<NE.length;i++){g('s'+i).className='op'+(i==parseInt(v[6])?' on':'');}
-          for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
+          for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
+          g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
           g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           setInterval(e,2000);e();
           </script></body></html>)HTML";
@@ -1022,6 +1027,14 @@ jobs:
                   accion_pedida_ = -1;
                   Accion(a);
               }
+              // siempre escuchando: si la conversacion se cerro (silencio, error), la abre de nuevo sin tocar el boton
+              if (escucha_on_ && servidor_ != nullptr && est == 0 && ojo_tick_ >= escucha_prox_) {
+                  escucha_prox_ = ojo_tick_ + 50;
+                  auto& app = Application::GetInstance();
+                  if (app.GetDeviceState() == kDeviceStateIdle) {
+                      app.ToggleChatState();
+                  }
+              }
               if (comer_t_ > 0) {
                   comer_t_--;
                   ActualizarOjos();
@@ -1472,6 +1485,7 @@ jobs:
                   nvs_set_u8(h, "ir", ir_on_ ? 1 : 0);
                   nvs_set_u8(h, "vida", vida_on_ ? 1 : 0);
                   nvs_set_u8(h, "voz", voz_on_ ? 1 : 0);
+                  nvs_set_u8(h, "escucha", escucha_on_ ? 1 : 0);
                   nvs_set_u8(h, "habla", (uint8_t)habla_modo_);
                   nvs_commit(h);
                   nvs_close(h);
@@ -1485,13 +1499,15 @@ jobs:
                   if (nvs_get_u8(nh, "estilo", &v) == ESP_OK && v <= 8) {
                       ojo_estilo_ = v;
                   }
-                  uint8_t sv = 1, lu = 1, ir = 1, vi = 1, vz = 1, hb = 1;
+                  uint8_t sv = 1, lu = 1, ir = 1, vi = 1, vz = 1, hb = 1, es = 1;
                   nvs_get_u8(nh, "servo", &sv);
                   nvs_get_u8(nh, "luces", &lu);
                   nvs_get_u8(nh, "ir", &ir);
                   nvs_get_u8(nh, "vida", &vi);
                   nvs_get_u8(nh, "voz", &vz);
                   nvs_get_u8(nh, "habla", &hb);
+                  nvs_get_u8(nh, "escucha", &es);
+                  escucha_on_ = es != 0;
                   servo_on_ = sv != 0;
                   luces_on_ = lu != 0;
                   ir_on_ = ir != 0;
@@ -1683,7 +1699,7 @@ jobs:
                   httpd_resp_set_type(r, "text/html; charset=utf-8");
                   return httpd_resp_send(r, PAGINA_MASCOTA, HTTPD_RESP_USE_STRLEN);
               };
-              // estado para la pagina: comida,animo,energia,atencion,cara,dormida,estilo,servo,luces,ir,vida,voz,habla,temp,hum
+              // estado para la pagina: comida,animo,energia,atencion,cara,dormida,estilo,servo,luces,ir,vida,voz,habla,temp,hum,escucha
               auto estado = [](httpd_req_t* r) -> esp_err_t {
                   auto* d = static_cast<OledDisplay*>(r->user_ctx);
                   char tt[16] = "x";
@@ -1692,12 +1708,12 @@ jobs:
                       snprintf(tt, sizeof(tt), "%.1f", d->amb_t_);
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
-                  char b[200];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s",
+                  char b[220];
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
-                           d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh);
+                           d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh, d->escucha_on_ ? 1 : 0);
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
@@ -1721,11 +1737,11 @@ jobs:
                   auto* d = static_cast<OledDisplay*>(r->user_ctx);
                   char q[32] = {0};
                   char v[8] = {0};
-                  bool* f[5] = {&d->servo_on_, &d->luces_on_, &d->ir_on_, &d->vida_on_, &d->voz_on_};
+                  bool* f[6] = {&d->servo_on_, &d->luces_on_, &d->ir_on_, &d->vida_on_, &d->voz_on_, &d->escucha_on_};
                   if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
                       httpd_query_key_value(q, "k", v, sizeof(v)) == ESP_OK) {
                       int k = atoi(v);
-                      if (k >= 0 && k < 5) {
+                      if (k >= 0 && k < 6) {
                           *f[k] = !*f[k];
                           d->GuardarEstilo();
                       }
@@ -1829,7 +1845,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + ('#include "application.h"\n' if VOZ else '') + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
