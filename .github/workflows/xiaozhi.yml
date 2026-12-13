@@ -1740,7 +1740,7 @@ jobs:
               if (menu_box_ != nullptr) {
                   return true;
               }
-              if (esp_get_free_heap_size() < 40 * 1024) {
+              if (esp_get_free_heap_size() < 14 * 1024) {
                   return false;
               }
               CrearMenu();
@@ -4164,6 +4164,13 @@ jobs:
           print('Ojos de la mascota: parche aplicado')
           EOF
           python3 /tmp/patch_ojos.py
+
+      - name: Ahorrar memoria del wifi
+        shell: bash
+        working-directory: xiaozhi
+        run: |
+          printf 'CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n\nCONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n\n' >> sdkconfig.defaults.esp32
+          tail -4 sdkconfig.defaults.esp32
 
       - name: Compilar
         shell: bash
