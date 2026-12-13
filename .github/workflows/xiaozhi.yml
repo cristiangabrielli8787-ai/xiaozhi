@@ -666,7 +666,7 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['arrancando','reposo','escuchando','hablando','conectando'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
           function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
@@ -3733,6 +3733,12 @@ jobs:
               if (status_label_ != nullptr && cara_ != nullptr) {
                   const char* st = lv_label_get_text(status_label_);
                   bool cfg = st != nullptr && (strstr(st, "onfigura") != nullptr || strstr(st, "rror") != nullptr);
+                  {
+                      DeviceState ds = Application::GetInstance().GetDeviceState();
+                      if (ds == kDeviceStateActivating || ds == kDeviceStateWifiConfiguring || ds == kDeviceStateUpgrading || ds == kDeviceStateFatalError) {
+                          cfg = true;
+                      }
+                  }
                   if (st != nullptr) {
                       if (strstr(st, "scuch") != nullptr || strstr(st, "istening") != nullptr) {
                           est = 1;
