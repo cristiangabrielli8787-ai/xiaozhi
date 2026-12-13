@@ -1,0 +1,18 @@
+name: Diag cfg
+on:
+  push:
+    branches: [diag-cfg]
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Leer configuracion
+        run: |
+          git init -q x && cd x
+          git fetch -q --depth 1 https://github.com/78/xiaozhi-esp32 7d85406504b4e788b5b663a2312445adb111772a
+          git checkout -q FETCH_HEAD
+          ls
+          echo "=== config.json"; cat main/boards/bread-compact-esp32/config.json
+          echo "=== defaults"; ls sdkconfig*; for f in sdkconfig.defaults sdkconfig.defaults.esp32; do echo "--- $f"; cat $f 2>/dev/null; done
+          echo "=== grep build.py"; grep -n "sdkconfig\|append\|defaults" scripts/release.py scripts/build.py 2>/dev/null | head -40
+          echo "=== grep MBEDTLS/WIFI en todo"; grep -rn "MBEDTLS\|AMPDU\|WIFI_STATIC\|WIFI_DYNAMIC\|WIFI_TX_BUFFER\|LWIP_TCP" sdkconfig.defaults* | head -30
