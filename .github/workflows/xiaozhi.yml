@@ -169,7 +169,7 @@ jobs:
 
           cat > main/mascota_estado.h <<'EOF'
           #pragma once
-          struct MascotaEstado { volatile bool bloqueo = false; volatile bool abrir = false; };
+          struct MascotaEstado { volatile bool bloqueo = false; volatile bool abrir = false; volatile bool a_habla = false; };
           inline MascotaEstado g_mascota;
           EOF
           python3 - <<'EOF'
@@ -197,7 +197,9 @@ jobs:
                   };
                   boot_button_.OnClick(conversar);
                   a_button_.OnClick([]() { if (!g_mascota.bloqueo) { g_mascota.abrir = true; } });
-                  a_button_.OnLongPress([this]() { if (!g_mascota.bloqueo) { EnterWifiConfigMode(); } });
+                  a_button_.OnLongPress([]() { if (!g_mascota.bloqueo) { g_mascota.a_habla = true; Application::GetInstance().StartListening(); } });
+                  a_button_.OnPressUp([]() { if (g_mascota.a_habla) { g_mascota.a_habla = false; Application::GetInstance().StopListening(); } });
+                  boot_button_.OnLongPress([this]() { if (!g_mascota.bloqueo) { EnterWifiConfigMode(); } });
                   b_button_.OnPressDown([]() { if (!g_mascota.bloqueo) { Application::GetInstance().StartListening(); } });
                   b_button_.OnPressUp([]() { if (!g_mascota.bloqueo) { Application::GetInstance().StopListening(); } });
               }
@@ -299,9 +301,9 @@ jobs:
               bool ir_on_ = true;
               bool vida_on_ = true;
               bool voz_on_ = true;
-              bool escucha_on_ = true;   // siempre escuchando: reabre la conversacion sola
+              bool escucha_on_ = false;  // siempre escuchando: reabre la conversacion sola
               int escucha_prox_ = 300;
-              int habla_modo_ = 1;      // 0 nunca, 1 a veces, 2 seguido
+              int habla_modo_ = 2;      // 0 nunca, 1 a veces, 2 seguido
               int habla_prox_ = 1200;
               int ult_voz_ = -100000;
               int guardar_prox_ = 6000;
@@ -448,6 +450,7 @@ jobs:
               void FinComer();
               void Accion(int a);
               void HablarSola(bool manual);
+              void Chiflar(int melodia);
               void PonerComida();
               int MoodEfectivo();
               void PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h, int top, int bot, int dy, int rad);'''
@@ -873,7 +876,7 @@ jobs:
 
           // ---------- frases (sin acentos ni enie, maximo 16 letras: salen en la burbuja de la pantalla) ----------
           #define NF(a) ((int)(sizeof(a) / sizeof((a)[0])))
-          static const char* const F_NEUTRO[] = {"Que haces?", "Aqui estoy!", "Todo bien?", "Holaaa!", "Mira mira!", "Que onda?", "Cuentame algo!", "Pss pss, hola"};
+          static const char* const F_NEUTRO[] = {"Me aburro...", "Que aburrido...", "Que haces?", "Aqui estoy!", "Todo bien?", "Holaaa!", "Mira mira!", "Que onda?", "Cuentame algo!", "Pss pss, hola"};
           static const char* const F_HAMBRE[] = {"Panza vacia...", "Quiero comer!", "Ruge mi panza", "Tengo hambrita", "Me das comida?"};
           static const char* const F_SUENO[] = {"Que sueno...", "Ya bostezo...", "Ojos pesados...", "Hora de siesta?"};
           static const char* const F_FELIZ[] = {"Soy feliz!", "Que dia genial!", "Yupiii!", "Que alegria!", "Todo es lindo!"};
@@ -1049,6 +1052,88 @@ jobs:
               }
           }
 
+
+          // ---------- chiflido (se genera en la placa y sale por el mismo parlante) ----------
+          #if MASCOTA_VOZ
+          struct NotaChifla { int f0; int f1; int ms; };
+          static const NotaChifla CH_FIU[] = {{1500, 2700, 260}, {0, 0, 90}, {2600, 1400, 520}};
+          static const NotaChifla CH_CUMPLE[] = {{1568, 1568, 230}, {0, 0, 40}, {1568, 1568, 230}, {1760, 1760, 420}, {1568, 1568, 420},
+                                                 {2093, 2093, 420}, {1976, 1976, 800}};
+          static const NotaChifla CH_ESCALA[] = {{1047, 1047, 200}, {1175, 1175, 200}, {1319, 1319, 200}, {1397, 1397, 200},
+                                                 {1568, 1568, 200}, {1760, 1760, 200}, {1976, 1976, 200}, {2093, 2093, 600}};
+          static std::atomic<bool> g_chiflando{false};
+
+          static void ChiflidoTarea(void* arg) {
+              int melodia = (int)(intptr_t)arg;
+              const NotaChifla* notas = CH_FIU;
+              int n = sizeof(CH_FIU) / sizeof(CH_FIU[0]);
+              if (melodia == 1) {
+                  notas = CH_CUMPLE;
+                  n = sizeof(CH_CUMPLE) / sizeof(CH_CUMPLE[0]);
+              } else if (melodia == 2) {
+                  notas = CH_ESCALA;
+                  n = sizeof(CH_ESCALA) / sizeof(CH_ESCALA[0]);
+              }
+              auto codec = Board::GetInstance().GetAudioCodec();
+              int sr = codec->output_sample_rate();
+              codec->EnableOutput(true);
+              float fase = 0.0f;
+              float vib = 0.0f;
+              for (int i = 0; i < n; i++) {
+                  int total = sr * notas[i].ms / 1000;
+                  int hecho = 0;
+                  while (hecho < total) {
+                      int bloque = total - hecho < 480 ? total - hecho : 480;
+                      std::vector<int16_t> buf(bloque);
+                      for (int k = 0; k < bloque; k++) {
+                          float t = (float)(hecho + k) / (float)total;
+                          float v = 0.0f;
+                          if (notas[i].f0 > 0) {
+                              float f = notas[i].f0 + (notas[i].f1 - notas[i].f0) * t;
+                              vib += 2.0f * 3.14159265f * 6.0f / (float)sr;
+                              f *= 1.0f + 0.012f * sinf(vib);
+                              fase += 2.0f * 3.14159265f * f / (float)sr;
+                              float env = 1.0f;
+                              int ms_desde = (hecho + k) * 1000 / sr;
+                              int ms_hasta = notas[i].ms - ms_desde;
+                              if (ms_desde < 15) {
+                                  env = ms_desde / 15.0f;
+                              } else if (ms_hasta < 25) {
+                                  env = ms_hasta / 25.0f;
+                              }
+                              v = 7000.0f * env * sinf(fase);
+                          }
+                          buf[k] = (int16_t)v;
+                      }
+                      codec->OutputData(buf);
+                      hecho += bloque;
+                  }
+              }
+              std::vector<int16_t> silencio(480, 0);
+              codec->OutputData(silencio);
+              g_chiflando = false;
+              vTaskDelete(nullptr);
+          }
+          #endif
+
+          void OledDisplay::Chiflar(int melodia) {
+          #if MASCOTA_VOZ
+              if (!voz_on_ || g_chiflando.exchange(true)) {
+                  return;
+              }
+              if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
+                  g_chiflando = false;
+                  return;
+              }
+              ult_inter_ = ojo_tick_;
+              if (xTaskCreate(ChiflidoTarea, "chifla", 4096, (void*)(intptr_t)melodia, 3, nullptr) != pdPASS) {
+                  g_chiflando = false;
+              }
+          #else
+              (void)melodia;
+          #endif
+          }
+
           // la mascota dice algo sola: burbuja en la pantalla y, si se puede, la IA lo dice en voz alta
           void OledDisplay::HablarSola(bool manual) {
               (void)manual;
@@ -1082,8 +1167,13 @@ jobs:
               } else if (g == 3 || g == 0) {
                   ServoGesto(1);
               }
+              // aburrida o contenta: a veces chifla en vez de hablar
+              if (!manual && (g == 0 || g == 3) && (rand() % 2) == 0) {
+                  Chiflar(rand() % 2 == 0 ? 0 : 2);
+                  return;
+              }
           #if MASCOTA_VOZ
-              if (voz_on_ && (manual || ojo_tick_ - ult_voz_ >= 2400)) {
+              if (voz_on_ && (manual || ojo_tick_ - ult_voz_ >= (habla_modo_ == 2 ? 800 : 1800))) {
                   auto& app = Application::GetInstance();
                   if (app.GetDeviceState() == kDeviceStateIdle) {
                       ult_voz_ = ojo_tick_;
@@ -1486,16 +1576,8 @@ jobs:
               atencion_ = c100(atencion_ + 5);
               Reaccion(1, 60);
               ServoGesto(1);
-              Decir("La la la...", 50);
-          #if MASCOTA_VOZ
-              if (voz_on_) {
-                  auto& app = Application::GetInstance();
-                  if (app.GetDeviceState() == kDeviceStateIdle) {
-                      ult_voz_ = ojo_tick_;
-                      app.WakeWordInvoke("Cantá una canción corta y alegre.");
-                  }
-              }
-          #endif
+              Decir("Fiu fiu fiuuu", 50);
+              Chiflar(1);
           }
 
           void OledDisplay::MenuElegir(int64_t t) {
@@ -2468,7 +2550,7 @@ jobs:
                   nvs_set_u8(h, "ir", ir_on_ ? 1 : 0);
                   nvs_set_u8(h, "vida", vida_on_ ? 1 : 0);
                   nvs_set_u8(h, "voz", voz_on_ ? 1 : 0);
-                  nvs_set_u8(h, "escucha", escucha_on_ ? 1 : 0);
+                  nvs_set_u8(h, "escucha2", escucha_on_ ? 1 : 0);
                   nvs_set_u8(h, "habla", (uint8_t)habla_modo_);
                   nvs_commit(h);
                   nvs_close(h);
@@ -2489,7 +2571,7 @@ jobs:
                   nvs_get_u8(nh, "vida", &vi);
                   nvs_get_u8(nh, "voz", &vz);
                   nvs_get_u8(nh, "habla", &hb);
-                  nvs_get_u8(nh, "escucha", &es);
+                  nvs_get_u8(nh, "escucha2", &es);
                   escucha_on_ = es != 0;
                   servo_on_ = sv != 0;
                   luces_on_ = lu != 0;
@@ -2839,7 +2921,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include "mascota_estado.h"')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
