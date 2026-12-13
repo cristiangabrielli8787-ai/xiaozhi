@@ -4456,7 +4456,7 @@ jobs:
               const Ruta rutas[10] = {
                   {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg}, {"/n", textos}, {"/q", clave},
               };
-              for (int i = 0; i < 9; i++) {
+              for (int i = 0; i < 10; i++) {
                   httpd_uri_t u = {};
                   u.uri = rutas[i].uri;
                   u.method = HTTP_GET;
