@@ -498,6 +498,18 @@ jobs:
               int* CfgPtr(const char* k, int& mn, int& mx);
               bool Config(const char* k, int v);
               void CargarCfg();
+              // menu en cuadricula, ducha y mas vida en los ojos
+              lv_obj_t* mt_[8] = {};
+              lv_obj_t* mu_[8] = {};
+              lv_obj_t* mi_[8][6] = {};
+              lv_obj_t* m_bar_ = nullptr;
+              lv_obj_t* m_lbl_ = nullptr;
+              int ban_p_ = 0;
+              int64_t ban_t0_ = 0, ban_tick_ = 0, ban_fin_ = 0;
+              int sacx_ = 0, sacy_ = 0, sac_prox_ = 0;
+              void IniciarBanar(int64_t t);
+              void BanarTick(bool aDown, bool bDown, int64_t t);
+              void DibujarBanar();
               // personalizacion
               int dific_ = 1, otam_ = 1, osep_ = 1, opar_ = 1;
               char nombre_[16] = "Tadi";
@@ -581,7 +593,7 @@ jobs:
           <div class=rot>&#127860; Darle de comer</div>
           <div class=cg><button type=button onclick='a(10)'>&#127822;</button><button type=button onclick='a(11)'>&#127828;</button><button type=button onclick='a(12)'>&#127846;</button><button type=button onclick='a(13)'>&#127858;</button><button type=button onclick='a(14)'>&#127798;&#65039;</button></div>
           <div class=rot>&#10024; Hacer algo</div>
-          <div class=cg><button type=button onclick='a(20)'>&#9995;</button><button type=button onclick='a(21)'>&#128172;</button><button type=button onclick='a(22)'>&#128131;</button><button type=button onclick='a(23)'>&#128564;</button><button type=button onclick='a(24)'>&#128558;</button><button type=button onclick='a(25)'>&#129529;</button><button type=button onclick='a(26)'>&#128138;</button><button type=button onclick='a(27)'>&#127873;</button></div>
+          <div class=cg><button type=button onclick='a(20)'>&#9995;</button><button type=button onclick='a(21)'>&#128172;</button><button type=button onclick='a(22)'>&#128131;</button><button type=button onclick='a(23)'>&#128564;</button><button type=button onclick='a(24)'>&#128558;</button><button type=button onclick='a(25)'>&#129529;</button><button type=button onclick='a(26)'>&#128138;</button><button type=button onclick='a(27)'>&#127873;</button><button type=button onclick='a(28)'>&#128705;</button></div>
           <div class=inf>Caricia &middot; Que hable &middot; Bailar &middot; Dormir &middot; Susto</div>
           <div class=st><h4>&#128062; Estado de la mascota</h4>
           <div class=row><span class=l>&#127860; Comida</span><div class=bar><div id=b0 style='background:#ffb020'></div></div><em id=v0>-</em></div>
@@ -1182,6 +1194,9 @@ jobs:
           void OledDisplay::Accion(int a) {
               Interaccion();
               switch (a) {
+                  case 28:
+                      IniciarBanar(esp_timer_get_time() / 1000);
+                      break;
                   case 25:
                       if (cacas_ > 0) {
                           cacas_ = 0;
@@ -1583,8 +1598,8 @@ jobs:
               // en reposo hace cosas sola
               bool libre = est == 0 && vida_ticks_ == 0 && ojo_mood_ == 0 && mira_ticks_ == 0 && comer_t_ == 0 && gesto_ == 0;
               if (libre && ojo_tick_ >= azar_prox_) {
-                  azar_prox_ = ojo_tick_ + 60 + rand() % 160;   // cada 6 a 22 segundos
-                  int r = rand() % 13;
+                  azar_prox_ = ojo_tick_ + 40 + rand() % 110;   // cada 4 a 15 segundos
+                  int r = rand() % 18;
                   if (r < 4) {
                       ojo_mx_ = (rand() % 25) - 12;
                       ojo_my_ = (rand() % 9) - 4;
@@ -1620,6 +1635,22 @@ jobs:
                       } else {
                           Reaccion(1, 25);
                       }
+                  } else if (r == 13) {
+                      gesto_ = 8;   // saltito
+                      gesto_t_ = 0;
+                      ServoGesto(1);
+                  } else if (r == 14) {
+                      Reaccion(7, 14);   // guino
+                  } else if (r == 15) {
+                      Reaccion(5, 16);   // se asombra
+                  } else if (r == 16) {
+                      gesto_ = 9;   // mira a los costados
+                      gesto_t_ = 0;
+                  } else if (r == 17) {
+                      ojo_mx_ = (rand() % 2) ? 12 : -12;   // mira curiosa hacia arriba
+                      ojo_my_ = -6;
+                      mira_ticks_ = 20;
+                      Reaccion(6, 20);
                   } else {
                       Reaccion(1, 25);
                       if (rand() % 3 == 0) {
@@ -1659,7 +1690,7 @@ jobs:
           static const gpio_num_t PIN_BTN_A = GPIO_NUM_18;
           static const gpio_num_t PIN_BTN_B = GPIO_NUM_19;
           static const char* const MENU_TXT[4][8] = {
-              {"Comer", "Juegos", "Cuidar", "Cantar", "Bailar", "Info", "Reloj", "Salir"},
+              {"Comer", "Juegos", "Cuidar", "Ducha", "Cantar", "Bailar", "Info", "Reloj"},
               {"Fruta", "Burger", "Helado", "Sopa", "Chile", "Mate", "Atras", nullptr},
               {"Reflejos", "Simon", "Dino", "Atras", nullptr, nullptr, nullptr, nullptr},
               {"Acariciar", "Dormir", "Susto", "Limpiar", "Medicina", "Regalo", "Atras", nullptr},
@@ -1689,15 +1720,25 @@ jobs:
               lv_obj_set_size(menu_box_, width_, height_);
               lv_obj_set_pos(menu_box_, 0, 0);
               lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
-              for (int i = 0; i < 4; i++) {
-                  menu_fila_[i] = nuevo_obj(menu_box_, false);
-                  lv_obj_set_size(menu_fila_[i], width_, 16);
-                  lv_obj_set_pos(menu_fila_[i], 0, i * 16);
-                  menu_txt_[i] = lv_label_create(menu_fila_[i]);
-                  lv_obj_set_pos(menu_txt_[i], 6, 0);
-                  lv_obj_set_style_text_color(menu_txt_[i], lv_color_black(), 0);
-                  lv_label_set_text(menu_txt_[i], "");
+              for (int i = 0; i < 8; i++) {
+                  mt_[i] = nuevo_obj(menu_box_, true);
+                  lv_obj_set_style_radius(mt_[i], 4, 0);
+                  mu_[i] = nuevo_obj(menu_box_, false);
+                  lv_obj_set_style_radius(mu_[i], 3, 0);
+                  for (int k = 0; k < 6; k++) {
+                      mi_[i][k] = nuevo_obj(menu_box_, true);
+                      lv_obj_add_flag(mi_[i][k], LV_OBJ_FLAG_HIDDEN);
+                  }
               }
+              m_bar_ = nuevo_obj(menu_box_, true);
+              lv_obj_set_size(m_bar_, width_, 16);
+              lv_obj_set_pos(m_bar_, 0, height_ - 16);
+              m_lbl_ = lv_label_create(m_bar_);
+              lv_obj_set_width(m_lbl_, width_);
+              lv_obj_set_pos(m_lbl_, 0, 0);
+              lv_obj_set_style_text_align(m_lbl_, LV_TEXT_ALIGN_CENTER, 0);
+              lv_obj_set_style_text_color(m_lbl_, lv_color_white(), 0);
+              lv_label_set_text(m_lbl_, "");
               jbox_ = nuevo_obj(cara_, false);
               lv_obj_set_size(jbox_, width_, height_);
               lv_obj_set_pos(jbox_, 0, 0);
@@ -1770,21 +1811,176 @@ jobs:
           }
 
           // ---------- menu ----------
+          // iconos de 6 formas como maximo: tipo 0 rectangulo, 1 circulo, 2 rectangulo de fondo, 3 circulo de fondo; x,y desde el centro
+          struct FormaIco { int8_t t, x, y, w, h; };
+          struct Ico { int n; FormaIco f[6]; };
+          static const Ico ICOS[] = {
+              /* 0 manzana */ {5, {{1, -7, -5, 8, 9}, {1, -1, -5, 8, 9}, {1, -5, -1, 10, 8}, {0, -1, -9, 2, 4}, {0, 1, -9, 4, 2}}},
+              /* 1 gamepad */ {5, {{0, -8, -3, 16, 9}, {2, -6, 0, 5, 1}, {2, -4, -2, 1, 5}, {2, 3, 0, 2, 2}, {2, 6, -2, 2, 2}}},
+              /* 2 corazon */ {5, {{0, -5, -5, 4, 2}, {0, 1, -5, 4, 2}, {0, -6, -3, 12, 3}, {0, -4, 0, 8, 2}, {0, -2, 2, 4, 2}}},
+              /* 3 ducha */ {6, {{0, -7, -8, 14, 3}, {0, -5, -3, 2, 2}, {0, -1, -2, 2, 2}, {0, 3, -3, 2, 2}, {0, -3, 2, 2, 2}, {0, 1, 3, 2, 2}}},
+              /* 4 nota */ {3, {{1, -5, 2, 6, 6}, {0, 0, -7, 2, 11}, {0, 2, -7, 5, 2}}},
+              /* 5 baile */ {5, {{1, -2, -8, 5, 5}, {0, -1, -3, 3, 7}, {0, -6, -3, 12, 2}, {0, -3, 4, 2, 4}, {0, 1, 4, 2, 4}}},
+              /* 6 info */ {4, {{0, -6, 2, 3, 4}, {0, -1, -2, 3, 8}, {0, 4, -6, 3, 12}, {0, -7, 7, 14, 1}}},
+              /* 7 reloj */ {4, {{1, -7, -7, 14, 14}, {3, -5, -5, 10, 10}, {0, 0, -4, 1, 5}, {0, 0, 0, 4, 1}}},
+              /* 8 burger */ {5, {{0, -7, -6, 14, 4}, {0, -7, -1, 14, 2}, {0, -7, 2, 14, 3}, {2, -7, -2, 14, 1}, {2, -7, 1, 14, 1}}},
+              /* 9 helado */ {4, {{1, -5, -8, 10, 9}, {0, -3, 1, 6, 2}, {0, -2, 3, 4, 2}, {0, -1, 5, 2, 3}}},
+              /* 10 sopa */ {5, {{0, -7, 0, 14, 3}, {0, -5, 3, 10, 3}, {0, -3, 6, 6, 1}, {0, -3, -6, 1, 4}, {0, 2, -6, 1, 4}}},
+              /* 11 chile */ {5, {{0, -6, -7, 3, 3}, {0, -4, -4, 4, 3}, {0, -1, -1, 4, 3}, {0, 2, 2, 4, 3}, {0, 5, 4, 2, 2}}},
+              /* 12 mate */ {3, {{1, -6, -1, 12, 9}, {0, 2, -9, 2, 9}, {2, -3, 2, 6, 1}}},
+              /* 13 atras */ {4, {{0, -3, -1, 10, 2}, {0, -6, -1, 3, 2}, {0, -5, -3, 2, 2}, {0, -5, 1, 2, 2}}},
+              /* 14 rayo */ {3, {{0, 0, -8, 4, 6}, {0, -4, -3, 9, 3}, {0, -1, 0, 4, 7}}},
+              /* 15 simon */ {4, {{0, -7, -7, 6, 6}, {0, 1, -7, 6, 6}, {0, -7, 1, 6, 6}, {0, 1, 1, 6, 6}}},
+              /* 16 dino */ {6, {{0, -6, -2, 10, 6}, {0, 0, -7, 7, 5}, {0, -8, -1, 3, 2}, {0, -4, 4, 2, 4}, {0, 0, 4, 2, 4}, {2, 4, -6, 1, 1}}},
+              /* 17 mano */ {5, {{0, -5, -1, 10, 7}, {0, -5, -7, 2, 6}, {0, -2, -8, 2, 7}, {0, 1, -7, 2, 6}, {0, 4, -5, 2, 5}}},
+              /* 18 luna */ {2, {{1, -6, -6, 12, 12}, {3, -2, -8, 10, 10}}},
+              /* 19 susto */ {2, {{0, -1, -7, 3, 9}, {0, -1, 4, 3, 3}}},
+              /* 20 escoba */ {3, {{0, 1, -8, 2, 9}, {0, -5, 1, 10, 6}, {2, -2, 3, 1, 4}}},
+              /* 21 pildora */ {4, {{1, -7, -3, 8, 7}, {1, -1, -3, 8, 7}, {0, -3, -3, 6, 7}, {2, 0, -3, 1, 7}}},
+              /* 22 regalo */ {5, {{0, -6, -2, 12, 8}, {2, -1, -2, 2, 8}, {2, -6, 1, 12, 1}, {0, -4, -6, 3, 3}, {0, 1, -6, 3, 3}}},
+          };
+          // que icono va en cada opcion de cada menu
+          static const int8_t MENU_ICO[4][8] = {
+              {0, 1, 2, 3, 4, 5, 6, 7},
+              {0, 8, 9, 10, 11, 12, 13, -1},
+              {14, 15, 16, 13, -1, -1, -1, -1},
+              {17, 18, 19, 20, 21, 22, 13, -1},
+          };
+
           void OledDisplay::RedibujarMenu() {
               int n = menu_n(menu_id_);
-              int ini = 0;
-              if (n > 4) {
-                  ini = menu_sel_ - 1;
-                  if (ini < 0) ini = 0;
-                  if (ini > n - 4) ini = n - 4;
+              for (int i = 0; i < 8; i++) {
+                  if (i >= n) {
+                      lv_obj_add_flag(mt_[i], LV_OBJ_FLAG_HIDDEN);
+                      lv_obj_add_flag(mu_[i], LV_OBJ_FLAG_HIDDEN);
+                      for (int k = 0; k < 6; k++) {
+                          lv_obj_add_flag(mi_[i][k], LV_OBJ_FLAG_HIDDEN);
+                      }
+                      continue;
+                  }
+                  bool sel = i == menu_sel_;
+                  int cw = width_ / 4;
+                  int x = (i % 4) * cw, y = (i / 4) * 24;
+                  lv_obj_set_size(mt_[i], cw - 2, 22);
+                  lv_obj_set_pos(mt_[i], x + 1, y + 1);
+                  lv_obj_remove_flag(mt_[i], LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_size(mu_[i], cw - 4, 20);
+                  lv_obj_set_pos(mu_[i], x + 2, y + 2);
+                  lv_obj_set_style_bg_color(mu_[i], sel ? lv_color_black() : lv_color_white(), 0);
+                  lv_obj_remove_flag(mu_[i], LV_OBJ_FLAG_HIDDEN);
+                  int cx = x + cw / 2, cy = y + 12;
+                  int id = MENU_ICO[menu_id_][i];
+                  for (int k = 0; k < 6; k++) {
+                      lv_obj_t* o = mi_[i][k];
+                      if (id < 0 || k >= ICOS[id].n) {
+                          lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+                          continue;
+                      }
+                      const FormaIco& f = ICOS[id].f[k];
+                      bool tinta = f.t == 0 || f.t == 1;
+                      bool lit = sel ? !tinta : tinta;   // seleccionada: se invierte
+                      lv_obj_set_size(o, f.w, f.h);
+                      lv_obj_set_pos(o, cx + f.x, cy + f.y);
+                      lv_obj_set_style_radius(o, (f.t == 1 || f.t == 3) ? LV_RADIUS_CIRCLE : 0, 0);
+                      lv_obj_set_style_bg_color(o, lit ? lv_color_black() : lv_color_white(), 0);
+                      lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+                  }
               }
-              for (int i = 0; i < 4; i++) {
-                  int k = ini + i;
-                  bool hay = k < n;
-                  bool s = hay && k == menu_sel_;
-                  lv_obj_set_style_bg_color(menu_fila_[i], s ? lv_color_black() : lv_color_white(), 0);
-                  lv_obj_set_style_text_color(menu_txt_[i], s ? lv_color_white() : lv_color_black(), 0);
-                  lv_label_set_text(menu_txt_[i], hay ? MENU_TXT[menu_id_][k] : "");
+              lv_label_set_text(m_lbl_, MENU_TXT[menu_id_][menu_sel_]);
+          }
+
+          // ================= ducha: frotar con B para llenar de espuma y enjuagar =================
+          static const int8_t BUB[10][3] = {{30, 22, 6}, {52, 18, 5}, {76, 20, 6}, {98, 24, 5}, {40, 38, 7}, {64, 32, 6}, {88, 40, 7}, {24, 36, 5}, {104, 38, 6}, {56, 8, 4}};
+
+          void OledDisplay::IniciarBanar(int64_t t) {
+              g_mascota.bloqueo = true;
+              modo_ = 8;
+              ban_p_ = 0;
+              ban_t0_ = t;
+              ban_tick_ = 0;
+              ban_fin_ = 0;
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              MostrarJuego(true);
+              LimpiarPool();
+              DibujarBanar();
+          }
+
+          void OledDisplay::DibujarBanar() {
+              for (int i = 0; i < 32; i++) {
+                  lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
+              }
+              bool listo = ban_fin_ != 0;
+              // ojos
+              int eh = listo ? 7 : 26;
+              Rect(0, 33, 27 - eh / 2, 22, eh, listo ? 3 : 8, true);
+              Rect(1, 73, 27 - eh / 2, 22, eh, listo ? 3 : 8, true);
+              // ducha
+              Rect(2, 92, 1, 26, 4, 1, true);
+              // gotas (solo al enjuagar)
+              if (ban_p_ >= 8 && !listo) {
+                  for (int i = 0; i < 4; i++) {
+                      int y = 6 + (int)((ban_tick_ * 3 + i * 11) % 40);
+                      Rect(3 + i, 95 + i * 7, y, 2, 3, 1, true);
+                  }
+              }
+              // espuma: sube mientras frotas y baja al enjuagar
+              int vis = ban_p_ <= 8 ? ban_p_ * 10 / 8 : 10 - (ban_p_ - 8) * 10 / 8;
+              if (listo) {
+                  vis = 0;
+              }
+              for (int i = 0; i < 10; i++) {
+                  int base = 7 + i * 2;
+                  if (i >= vis) {
+                      continue;
+                  }
+                  int r = BUB[i][2];
+                  Rect(base, BUB[i][0] - r, BUB[i][1] - 6 - r, 2 * r, 2 * r, 99, true);
+                  Rect(base + 1, BUB[i][0] - r + 2, BUB[i][1] - 6 - r + 2, 2 * r - 4, 2 * r - 4, 99, false);
+              }
+              if (listo) {
+                  Etiq(jt1_, "Limpito!", 0, height_ - 16, width_, LV_TEXT_ALIGN_CENTER);
+              } else if (ban_p_ < 8) {
+                  Etiq(jt1_, "Frota con B!", 0, height_ - 16, width_, LV_TEXT_ALIGN_CENTER);
+              } else {
+                  Etiq(jt1_, "Enjuaga con B!", 0, height_ - 16, width_, LV_TEXT_ALIGN_CENTER);
+              }
+          }
+
+          void OledDisplay::BanarTick(bool aDown, bool bDown, int64_t t) {
+              (void)aDown;
+              if (ban_fin_ != 0) {
+                  if (t - ban_fin_ > 1500) {
+                      SalirModo();
+                      cacas_ = 0;
+                      DibujarCacas();
+                      animo_ = c100(animo_ + 8);
+                      atencion_ = c100(atencion_ + 3);
+                      energia_ = c100(energia_ - 2);
+                      cnt_[3]++;
+                      Sumar(1);
+                      Reaccion(1, 60);
+                      ServoGesto(1);
+                      Decir("Limpito!", 45);
+                      Chiflar(8);
+                  }
+                  return;
+              }
+              if (bDown) {
+                  ban_p_++;
+                  ban_t0_ = t;
+                  if (ban_p_ >= 16) {
+                      ban_fin_ = t;
+                  }
+                  DibujarBanar();
+                  return;
+              }
+              if (t - ban_t0_ > 25000) {
+                  SalirModo();
+                  return;
+              }
+              if (ban_p_ >= 8 && t - ban_tick_ * 100 > 0 && (t / 100) != ban_tick_) {
+                  ban_tick_ = t / 100;
+                  DibujarBanar();
               }
           }
 
@@ -1839,9 +2035,10 @@ jobs:
                       case 0: menu_id_ = 1; menu_sel_ = 0; RedibujarMenu(); break;
                       case 1: menu_id_ = 2; menu_sel_ = 0; RedibujarMenu(); break;
                       case 2: menu_id_ = 3; menu_sel_ = 0; RedibujarMenu(); break;
-                      case 3: SalirModo(); Cantar(); break;
-                      case 4: SalirModo(); accion_pedida_ = 22; break;
-                      case 5: {
+                      case 3: IniciarBanar(t); break;
+                      case 4: SalirModo(); Cantar(); break;
+                      case 5: SalirModo(); accion_pedida_ = 22; break;
+                      case 6: {
                           SalirModo();
                           char b[120];
                           static const char* const ET[3] = {"Bebe", "Joven", "Adulta"};
@@ -1850,7 +2047,7 @@ jobs:
                           MostrarTexto(b, 60);
                           break;
                       }
-                      case 6: IniciarReloj(t); break;
+                      case 7: IniciarReloj(t); break;
                       default: SalirModo(); break;
                   }
               } else if (menu_id_ == 1) {
@@ -2542,6 +2739,7 @@ jobs:
                   case 5: MateTick(aDown, bDown, t); break;
                   case 6: RelojTick(aDown, bDown, t); break;
                   case 7: AlarmaTick(aDown, bDown, t); break;
+                  case 8: BanarTick(aDown, bDown, t); break;
                   default: break;
               }
           }
@@ -2671,7 +2869,7 @@ jobs:
               uint32_t sg = 17;
               auto mz = [&sg](int v) { sg = sg * 31u + (uint32_t)(v + 1000); };
               mz(wl); mz(hl); mz(wr); mz(hr); mz(top); mz(bot); mz(dy); mz(rad); mz(mx); mz(my);
-              mz(pgx); mz(pgy); mz(pdx_); mz(pdy_); mz(bizco_); mz(ojo_estilo_); mz(sep);
+              mz(pgx); mz(pgy); mz(pdx_); mz(pdy_); mz(bizco_); mz(ojo_estilo_); mz(sep); mz(sacx_); mz(sacy_);
               mz(comiendo ? comer_t_ + 1 : 0); mz(mate ? (m_feliz_ ? 2 : 1) : 0); mz(comer_tipo_); mz(comer_asco_ ? 1 : 0); mz(cerrados ? 1 : 0);
               if (sg == ult_sig_) {
                   return;
@@ -2702,8 +2900,8 @@ jobs:
                       lv_obj_add_flag(bri, LV_OBJ_FLAG_HIDDEN);
                       return;
                   }
-                  int ox = pgx + pdx_ + (lado < 0 ? bizco_ : (lado > 0 ? -bizco_ : 0));
-                  int oy = pgy + pdy_;
+                  int ox = pgx + pdx_ + sacx_ + (lado < 0 ? bizco_ : (lado > 0 ? -bizco_ : 0));
+                  int oy = pgy + pdy_ + sacy_;
                   int lx = std::max(0, ew / 2 - ps / 2 - 2);
                   int ly = std::max(0, eh / 2 - ps / 2 - 2);
                   ox = std::max(-lx, std::min(ox, lx));
@@ -3347,6 +3545,22 @@ jobs:
                       }
                       break;
                   }
+                  case 8: { // saltito de alegria
+                      static const int D[8] = {-2, -5, -6, -4, 0, -3, -1, 0};
+                      dy_extra_ = D[t < 8 ? t : 7];
+                      if (t >= 8) {
+                          gesto_ = 0;
+                      }
+                      break;
+                  }
+                  case 9:   // mira a un lado y al otro
+                      ojo_mx_ = t < 7 ? -14 : (t < 15 ? 14 : 0);
+                      ojo_my_ = 0;
+                      if (t >= 20) {
+                          ojo_mx_ = 0;
+                          gesto_ = 0;
+                      }
+                      break;
                   default:
                       gesto_ = 0;
                       break;
@@ -3571,6 +3785,17 @@ jobs:
                   }
               }
               TickGesto();
+              // movimientos chiquitos de la pupila: los ojos nunca estan del todo quietos
+              if (ojo_tick_ >= sac_prox_) {
+                  sac_prox_ = ojo_tick_ + 6 + rand() % 20;
+                  if (dormida_ || gesto_ != 0 || modo_ != 0) {
+                      sacx_ = 0;
+                      sacy_ = 0;
+                  } else {
+                      sacx_ = rand() % 5 - 2;
+                      sacy_ = rand() % 3 - 1;
+                  }
+              }
               // la mirada se mueve suave hacia donde quiere mirar
               auto paso = [](int g, int t) {
                   int d = t - g;
@@ -3690,7 +3915,7 @@ jobs:
                       int c = atoi(v);
                       if (c >= 10 && c <= 14) {
                           d->comer_pedido_ = c - 10;
-                      } else if (c >= 20 && c <= 27) {
+                      } else if (c >= 20 && c <= 28) {
                           d->accion_pedida_ = c;
                       }
                   }
