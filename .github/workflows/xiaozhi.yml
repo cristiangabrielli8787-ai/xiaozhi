@@ -398,6 +398,9 @@ jobs:
               bool m_irprev_ = false;
 
               void CrearMenu();
+              bool AsegurarMenu();
+              void LiberarMenu();
+              bool liberar_menu_ = false;
               void TickJuego();
               void AbrirMenu(int64_t t);
               void RedibujarMenu();
@@ -1702,17 +1705,69 @@ jobs:
               }
               return n;
           }
+          static lv_style_t g_est_tinta;
+          static lv_style_t g_est_papel;
+          static bool g_est_listo = false;
+          static void iniciar_estilos() {
+              if (g_est_listo) {
+                  return;
+              }
+              g_est_listo = true;
+              lv_style_t* v[2] = {&g_est_tinta, &g_est_papel};
+              for (int i = 0; i < 2; i++) {
+                  lv_style_init(v[i]);
+                  lv_style_set_border_width(v[i], 0);
+                  lv_style_set_outline_width(v[i], 0);
+                  lv_style_set_shadow_width(v[i], 0);
+                  lv_style_set_pad_all(v[i], 0);
+                  lv_style_set_radius(v[i], 0);
+                  lv_style_set_bg_opa(v[i], LV_OPA_COVER);
+                  lv_style_set_bg_color(v[i], i == 0 ? lv_color_black() : lv_color_white());
+              }
+          }
           static lv_obj_t* nuevo_obj(lv_obj_t* padre, bool encendido) {
+              iniciar_estilos();
               lv_obj_t* o = lv_obj_create(padre);
               lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-              lv_obj_set_style_border_width(o, 0, 0);
-              lv_obj_set_style_outline_width(o, 0, 0);
-              lv_obj_set_style_shadow_width(o, 0, 0);
-              lv_obj_set_style_pad_all(o, 0, 0);
-              lv_obj_set_style_radius(o, 0, 0);
-              lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-              lv_obj_set_style_bg_color(o, encendido ? lv_color_black() : lv_color_white(), 0);
+              lv_obj_add_style(o, encendido ? &g_est_tinta : &g_est_papel, 0);
               return o;
+          }
+
+          bool OledDisplay::AsegurarMenu() {
+              liberar_menu_ = false;
+              if (menu_box_ != nullptr) {
+                  return true;
+              }
+              if (esp_get_free_heap_size() < 40 * 1024) {
+                  return false;
+              }
+              CrearMenu();
+              return true;
+          }
+
+          void OledDisplay::LiberarMenu() {
+              liberar_menu_ = false;
+              if (menu_box_ == nullptr) {
+                  return;
+              }
+              lv_obj_delete(menu_box_);
+              lv_obj_delete(jbox_);
+              menu_box_ = nullptr;
+              jbox_ = nullptr;
+              jt1_ = nullptr;
+              jt2_ = nullptr;
+              m_bar_ = nullptr;
+              m_lbl_ = nullptr;
+              for (int i = 0; i < 8; i++) {
+                  mt_[i] = nullptr;
+                  mu_[i] = nullptr;
+                  for (int k = 0; k < 6; k++) {
+                      mi_[i][k] = nullptr;
+                  }
+              }
+              for (int i = 0; i < 32; i++) {
+                  jp_[i] = nullptr;
+              }
           }
 
           void OledDisplay::CrearMenu() {
@@ -1763,17 +1818,26 @@ jobs:
           }
 
           void OledDisplay::Msg(const char* a, const char* b) {
+              if (jt1_ == nullptr) {
+                  return;
+              }
               Etiq(jt1_, a, 0, 14, width_, LV_TEXT_ALIGN_CENTER);
               Etiq(jt2_, b, 0, 34, width_, LV_TEXT_ALIGN_CENTER);
           }
 
           void OledDisplay::FondoJuego(bool lleno) {
+              if (jbox_ == nullptr) {
+                  return;
+              }
               lv_obj_set_style_bg_color(jbox_, lleno ? lv_color_black() : lv_color_white(), 0);
               lv_obj_set_style_text_color(jt1_, lleno ? lv_color_white() : lv_color_black(), 0);
               lv_obj_set_style_text_color(jt2_, lleno ? lv_color_white() : lv_color_black(), 0);
           }
 
           void OledDisplay::MostrarJuego(bool tapa) {
+              if (jbox_ == nullptr) {
+                  return;
+              }
               lv_obj_set_style_bg_opa(jbox_, tapa ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
               FondoJuego(false);
               lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
@@ -1781,6 +1845,9 @@ jobs:
           }
 
           void OledDisplay::LimpiarPool() {
+              if (jbox_ == nullptr) {
+                  return;
+              }
               for (int i = 0; i < 32; i++) {
                   lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
               }
@@ -1789,6 +1856,9 @@ jobs:
           }
 
           void OledDisplay::Rect(int i, int x, int y, int w, int h, int r, bool lit) {
+              if (jbox_ == nullptr) {
+                  return;
+              }
               lv_obj_t* o = jp_[i];
               if (w <= 0 || h <= 0) {
                   lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -1848,6 +1918,9 @@ jobs:
           };
 
           void OledDisplay::RedibujarMenu() {
+              if (menu_box_ == nullptr) {
+                  return;
+              }
               int n = menu_n(menu_id_);
               for (int i = 0; i < 8; i++) {
                   if (i >= n) {
@@ -1893,6 +1966,10 @@ jobs:
           static const int8_t BUB[10][3] = {{30, 22, 6}, {52, 18, 5}, {76, 20, 6}, {98, 24, 5}, {40, 38, 7}, {64, 32, 6}, {88, 40, 7}, {24, 36, 5}, {104, 38, 6}, {56, 8, 4}};
 
           void OledDisplay::IniciarBanar(int64_t t) {
+              if (!AsegurarMenu()) {
+                  Decir("Sin memoria", 30);
+                  return;
+              }
               g_mascota.bloqueo = true;
               modo_ = 8;
               ban_p_ = 0;
@@ -1985,6 +2062,10 @@ jobs:
           }
 
           void OledDisplay::AbrirMenu(int64_t t) {
+              if (!AsegurarMenu()) {
+                  Decir("Sin memoria", 30);
+                  return;
+              }
               g_mascota.bloqueo = true;
               Interaccion();
               modo_ = 1;
@@ -1998,9 +2079,12 @@ jobs:
           // cierra el menu o el juego; los botones siguen "bloqueados" hasta soltarlos
           void OledDisplay::SalirModo() {
               modo_ = 0;
-              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
-              lv_obj_add_flag(jbox_, LV_OBJ_FLAG_HIDDEN);
+              if (menu_box_ != nullptr) {
+                  lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_add_flag(jbox_, LV_OBJ_FLAG_HIDDEN);
+              }
               LimpiarPool();
+              liberar_menu_ = true;
               LucesJuego(0, 0, 0);
               m_feliz_ = false;
               pend_desb_ = true;
@@ -2504,6 +2588,10 @@ jobs:
           }
 
           void OledDisplay::IniciarMate(int64_t t) {
+              if (!AsegurarMenu()) {
+                  Decir("Sin memoria", 30);
+                  return;
+              }
               modo_ = 5;
               MostrarJuego(false);
               LimpiarPool();
@@ -3025,6 +3113,10 @@ jobs:
           }
 
           void OledDisplay::IniciarReloj(int64_t t) {
+              if (!AsegurarMenu()) {
+                  ult_inter_ = ojo_tick_;
+                  return;
+              }
               g_mascota.bloqueo = true;
               modo_ = 6;
               reloj_t0_ = t;
@@ -3069,6 +3161,10 @@ jobs:
           }
 
           void OledDisplay::IniciarAlarma(int64_t t) {
+              if (!AsegurarMenu()) {
+                  Chiflar(5, true);
+                  return;
+              }
               if (modo_ != 0) {
                   SalirModo();
               }
@@ -3632,18 +3728,7 @@ jobs:
               lv_obj_set_style_bg_opa(cara_, LV_OPA_COVER, 0);
               lv_obj_set_style_bg_color(cara_, lv_color_white(), 0);
 
-              auto crear = [this](lv_obj_t* padre, bool encendido) {
-                  lv_obj_t* o = lv_obj_create(padre);
-                  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-                  lv_obj_set_style_border_width(o, 0, 0);
-                  lv_obj_set_style_outline_width(o, 0, 0);
-                  lv_obj_set_style_shadow_width(o, 0, 0);
-                  lv_obj_set_style_pad_all(o, 0, 0);
-                  lv_obj_set_style_radius(o, 0, 0);
-                  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-                  lv_obj_set_style_bg_color(o, encendido ? lv_color_black() : lv_color_white(), 0);
-                  return o;
-              };
+              auto crear = [](lv_obj_t* padre, bool encendido) { return nuevo_obj(padre, encendido); };
               eye_l_ = crear(cara_, true);
               eye_r_ = crear(cara_, true);
               pup_l_ = crear(cara_, false);
@@ -3700,7 +3785,6 @@ jobs:
               CargarVida2();
               CargarCfg();
               CargarTextos();
-              CrearMenu();
 
               // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
               ip_box_ = crear(cara_, false);
@@ -3758,6 +3842,9 @@ jobs:
                   }
               }
               ojo_tick_++;
+              if (liberar_menu_ && modo_ == 0) {
+                  LiberarMenu();
+              }
               if (ojo_tick_ % 100 == 0) {
                   ESP_LOGW("MascotaMem", "libre=%u KB bloque=%u KB minimo=%u KB estado=%d", (unsigned)(esp_get_free_heap_size() / 1024),
                            (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024), (unsigned)(esp_get_minimum_free_heap_size() / 1024),
@@ -3842,6 +3929,8 @@ jobs:
               httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
               cfg.stack_size = 6144;
               cfg.max_uri_handlers = 12;
+              cfg.max_open_sockets = 3;
+              cfg.backlog_conn = 2;
               cfg.lru_purge_enable = true;
               httpd_handle_t srv = nullptr;
               if (httpd_start(&srv, &cfg) != ESP_OK) {
