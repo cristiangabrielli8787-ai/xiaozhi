@@ -270,6 +270,23 @@ jobs:
               int voz_diag_ = 0;
               int voz_envios_ = 0;
               int voz_ult_env_ = -1;
+              // cerebro con Groq: cada tanto le cuenta su estado a la IA y esta decide que hace y que dice
+              char gq_key_[100] = {0};
+              volatile int cer_estado_ = 0;   // 0 libre, 1 pidiendo, 2 hay respuesta, 3 fallo
+              int cer_cod_ = 0;
+              int cer_http_ = 0;
+              int cer_prox_ = 900;
+              int cer_ok_ = 0;
+              int cer_err_ = 0;
+              char cer_acc_[16] = {0};
+              char cer_fr_[48] = {0};
+              char cer_ult_acc_[16] = {0};
+              char cer_ult_fr_[48] = {0};
+              char* cer_q_ = nullptr;
+              void TickCerebro();
+              void CerebroPedir();
+              void AplicarCerebro();
+              void GuardarClave();
               void DetenerServidor();
               bool ojo_oculto_ = false;
               int ojo_estilo_ = 0;
@@ -609,7 +626,8 @@ jobs:
           <div class=row><span class=l>&#9889; Energia</span><div class=bar><div id=b2 style='background:#35b8ff'></div></div><em id=v2>-</em></div>
           <div class=row><span class=l>&#128064; Atencion</span><div class=bar><div id=b3 style='background:#3de0a0'></div></div><em id=v3>-</em></div></div>
           <div class=st><h4>&#127777;&#65039; Ambiente</h4><div class=inf style='font-size:20px'>Temperatura: <b id=tp>-</b><br>Humedad: <b id=hu>-</b></div></div>
-          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b><br>Memoria libre: <b id=dme>-</b><br>Voz de la IA: <b id=dvz>-</b></div></div>
+          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b><br>Memoria libre: <b id=dme>-</b><br>Voz de la IA: <b id=dvz>-</b><br>Cerebro Groq: <b id=dgq>-</b></div></div>
+          <div class=st><h4>&#129504; Cerebro Groq</h4><div class=inf style='font-size:16px'>Pega tu clave de Groq (empieza con gsk_). Queda guardada en la mascota.<br><input id=gqk type=password placeholder='gsk_...' style='width:100%;margin:8px 0;padding:10px;font-size:16px'><button type=button class='mb b' onclick='gq()'>Guardar clave</button><br><b id=gqs></b></div></div>
           </div>
           <div class=pn id=p2><h3>&#128064; Ojos</h3><div id=lst></div><button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p5><h3>&#9200; Reloj, alarma y horarios</h3>
@@ -674,8 +692,9 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';var VZ=['sin intentos todavia','orden enviada','APAGADA: activala en Habla','esperando el intervalo','chiflo en vez de hablar','la IA estaba ocupada','esta version no la tiene'];g('dvz').innerText=(VZ[parseInt(v[22])]||v[22])+' | enviadas: '+v[23]+' | ultima hace '+(v[24]=='-1'?'nunca':v[24]+' s');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';var VZ=['sin intentos todavia','orden enviada','APAGADA: activala en Habla','esperando el intervalo','chiflo en vez de hablar','la IA estaba ocupada','esta version no la tiene'];var CC=['sin clave (pegala abajo)','esperando su turno','pidiendo a Groq...','ok','poca memoria para conectar','sin conexion','Groq respondio con error','respuesta rara'];g('dgq').innerText=(CC[parseInt(v[25])]||v[25])+(v[26]!='0'?' (http '+v[26]+')':'')+' | ok: '+v[27]+' | errores: '+v[28];g('dvz').innerText=(VZ[parseInt(v[22])]||v[22])+' | enviadas: '+v[23]+' | ultima hace '+(v[24]=='-1'?'nunca':v[24]+' s');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
+          function gq(){var k=g('gqk').value.trim();fetch('/q?v='+encodeURIComponent(k)).then(function(r){return r.text();}).then(function(t){g('gqs').innerText=(t=='1'?'Clave guardada':'Clave borrada');g('gqk').value='';});}
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
           function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
           ln();
@@ -3406,6 +3425,323 @@ jobs:
               return true;
           }
 
+          static const char* const CER_TEMAS[] = {
+              "algo gracioso", "una pregunta curiosa para tu dueno", "algo que imaginas ver en la casa", "algo sobre tu comida favorita",
+              "un deseo", "un chiste cortito", "algo sobre el clima", "un sueno raro que tuviste", "un juego que queres proponer",
+              "algo que te da curiosidad"};
+          static const char* const CER_SIS =
+              "Sos el cerebro de una mascota virtual tipo tamagotchi mimosa para chicos. Segun tu estado elegi UNA accion de esta lista: "
+              "nada, dormir, despertar, hambre, atencion, feliz, enojo, sorpresa, cantar_alegre, cantar_tranquila, cantar_enojada, bailar. "
+              "NUNCA digas 'estoy feliz' ni describas como te sentis: di algo NUEVO y distinto cada vez, relacionado con el tema que te doy. "
+              "Elegi la accion que combine con tu emocion. No repitas siempre la misma. "
+              "Responde SOLO en este formato: accion|frase corta en espanol rioplatense de maximo 30 letras. "
+              "Elegi 'nada' si no hay motivo para hacer algo. Todo apto para chicos.";
+
+          void OledDisplay::GuardarClave() {
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READWRITE, &h) == ESP_OK) {
+                  nvs_set_str(h, "gqkey", gq_key_);
+                  nvs_commit(h);
+                  nvs_close(h);
+              }
+          }
+
+          void OledDisplay::TickCerebro() {
+              if (cer_estado_ == 2) {
+                  cer_estado_ = 0;
+                  AplicarCerebro();
+                  return;
+              }
+              if (cer_estado_ == 3) {
+                  cer_estado_ = 0;
+                  return;
+              }
+              if (cer_estado_ != 0) {
+                  return;
+              }
+              if (gq_key_[0] == 0) {
+                  cer_cod_ = 0;
+                  return;
+              }
+              if (cer_cod_ == 0) {
+                  cer_cod_ = 1;
+              }
+              if (!vida_on_ || ojo_tick_ < cer_prox_) {
+                  return;
+              }
+              if (modo_ != 0 || g_mascota.bloqueo || Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
+                  cer_prox_ = ojo_tick_ + 150;
+                  return;
+              }
+              cer_prox_ = ojo_tick_ + 600 + rand() % 600;
+              DetenerServidor();   // libera memoria para la conexion segura; la pagina vuelve sola al terminar
+              if (esp_get_free_heap_size() < 50 * 1024 || heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 18 * 1024) {
+                  cer_cod_ = 4;
+                  cer_err_++;
+                  return;
+              }
+              char* q = (char*)malloc(1100);
+              if (q == nullptr) {
+                  cer_cod_ = 4;
+                  cer_err_++;
+                  return;
+              }
+              int h = -1, m = 0, wd = 0;
+              if (!hora_local(tz_horas_, h, m, wd)) {
+                  h = -1;
+              }
+              int n = snprintf(q, 1100, "Te llamas %s. Hora: %d. Hambre (0 muerta de hambre, 100 llena): %d. Energia: %d. Animo: %d. Atencion: %d. Estas %s.",
+                               nombre_, h, (int)comida_, (int)energia_, (int)animo_, (int)atencion_, dormida_ ? "dormida" : "despierta");
+              if (amb_ok_ && n > 0 && n < 900) {
+                  n += snprintf(q + n, 1100 - n, " Temperatura del cuarto: %.1f grados, humedad %d%%.", amb_t_, amb_h_);
+              }
+              if (enferma_ && n > 0 && n < 900) {
+                  n += snprintf(q + n, 1100 - n, " Estas enferma.");
+              }
+              if (n > 0 && n < 900) {
+                  n += snprintf(q + n, 1100 - n, " Minutos sin que nadie te toque: %d.", (int)((ojo_tick_ - ult_inter_) / 600));
+              }
+              if (cer_ult_acc_[0] != 0 && n > 0 && n < 900) {
+                  n += snprintf(q + n, 1100 - n, " Tu ultima decision fue '%s' y dijiste '%s': no repitas ni la accion ni la frase.", cer_ult_acc_, cer_ult_fr_);
+              }
+              if (n > 0 && n < 1000) {
+                  snprintf(q + n, 1100 - n, " Tema para tu frase: %s. Que haces ahora?", CER_TEMAS[rand() % (int)(sizeof(CER_TEMAS) / sizeof(CER_TEMAS[0]))]);
+              }
+              cer_q_ = q;
+              cer_estado_ = 1;
+              cer_cod_ = 2;
+              if (xTaskCreate([](void* arg) {
+                  static_cast<OledDisplay*>(arg)->CerebroPedir();
+                  vTaskDelete(nullptr);
+              }, "cerebro", 8192, this, 3, nullptr) != pdPASS) {
+                  cer_estado_ = 0;
+                  free(cer_q_);
+                  cer_q_ = nullptr;
+                  cer_cod_ = 4;
+                  cer_err_++;
+              }
+          }
+
+          // corre en su propia tarea: no frena la animacion
+          void OledDisplay::CerebroPedir() {
+              char* q = cer_q_;
+              cer_q_ = nullptr;
+              int cod = 5;
+              int http = 0;
+              char acc[16] = {0};
+              char fr[48] = {0};
+              char* cuerpo = (char*)malloc(2200);
+              char* resp = (char*)malloc(3072);
+              if (q != nullptr && cuerpo != nullptr && resp != nullptr) {
+                  int bl = snprintf(cuerpo, 2200,
+                                    "{\"model\":\"openai/gpt-oss-20b\",\"messages\":[{\"role\":\"system\",\"content\":\"%s\"},"
+                                    "{\"role\":\"user\",\"content\":\"%s\"}],\"temperature\":1.0,\"stream\":false,"
+                                    "\"reasoning_effort\":\"low\",\"include_reasoning\":false,\"max_completion_tokens\":400}",
+                                    CER_SIS, q);
+                  free(q);
+                  q = nullptr;
+                  esp_http_client_config_t cfg = {};
+                  cfg.url = "https://api.groq.com/openai/v1/chat/completions";
+                  cfg.method = HTTP_METHOD_POST;
+                  cfg.timeout_ms = 15000;
+                  cfg.crt_bundle_attach = esp_crt_bundle_attach;
+                  cfg.buffer_size = 1024;
+                  cfg.buffer_size_tx = 1024;
+                  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+                  if (c != nullptr) {
+                      char auth[128];
+                      snprintf(auth, sizeof(auth), "Bearer %s", gq_key_);
+                      esp_http_client_set_header(c, "Content-Type", "application/json");
+                      esp_http_client_set_header(c, "Authorization", auth);
+                      if (esp_http_client_open(c, bl) == ESP_OK) {
+                          if (esp_http_client_write(c, cuerpo, bl) == bl) {
+                              esp_http_client_fetch_headers(c);
+                              http = esp_http_client_get_status_code(c);
+                              int total = 0;
+                              while (total < 3071) {
+                                  int r = esp_http_client_read(c, resp + total, 3071 - total);
+                                  if (r <= 0) {
+                                      break;
+                                  }
+                                  total += r;
+                              }
+                              resp[total] = 0;
+                              if (http != 200) {
+                                  cod = 6;
+                              } else {
+                                  cod = 7;
+                                  const char* p = strstr(resp, "\"message\"");
+                                  p = (p != nullptr) ? strstr(p, "\"content\":") : nullptr;
+                                  if (p != nullptr) {
+                                      p += 10;
+                                      while (*p == ' ') {
+                                          p++;
+                                      }
+                                      if (*p == '"') {
+                                          p++;
+                                          char t[96];
+                                          int k = 0;
+                                          while (*p != 0 && *p != '"' && k < 90) {
+                                              char ch = *p++;
+                                              if (ch == '\\') {
+                                                  char e = *p;
+                                                  if (e == 0) {
+                                                      break;
+                                                  }
+                                                  p++;
+                                                  if (e == 'n' || e == 't') {
+                                                      ch = ' ';
+                                                  } else if (e == '"' || e == '\\' || e == '/') {
+                                                      ch = e;
+                                                  } else if (e == 'u') {
+                                                      for (int z = 0; z < 4 && *p != 0; z++) {
+                                                          p++;
+                                                      }
+                                                      continue;
+                                                  } else {
+                                                      continue;
+                                                  }
+                                              }
+                                              if ((unsigned char)ch < 32 || (unsigned char)ch > 126) {
+                                                  continue;
+                                              }
+                                              if (ch >= 'A' && ch <= 'Z') {
+                                                  ch = (char)(ch + 32);
+                                              }
+                                              t[k++] = ch;
+                                          }
+                                          t[k] = 0;
+                                          char* bar = strchr(t, '|');
+                                          const char* sf = "";
+                                          if (bar != nullptr) {
+                                              *bar = 0;
+                                              sf = bar + 1;
+                                          }
+                                          const char* sa = t;
+                                          while (*sa == ' ') {
+                                              sa++;
+                                          }
+                                          while (*sf == ' ') {
+                                              sf++;
+                                          }
+                                          strncpy(acc, sa, sizeof(acc) - 1);
+                                          strncpy(fr, sf, sizeof(fr) - 1);
+                                          for (int z = (int)strlen(fr) - 1; z >= 0 && fr[z] == ' '; z--) {
+                                              fr[z] = 0;
+                                          }
+                                          for (int z = (int)strlen(acc) - 1; z >= 0 && acc[z] == ' '; z--) {
+                                              acc[z] = 0;
+                                          }
+                                          if (acc[0] != 0) {
+                                              cod = 3;
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                          esp_http_client_close(c);
+                      }
+                      esp_http_client_cleanup(c);
+                  }
+              }
+              if (q != nullptr) {
+                  free(q);
+              }
+              free(cuerpo);
+              free(resp);
+              cer_http_ = http;
+              cer_cod_ = cod;
+              if (cod == 3) {
+                  strncpy(cer_acc_, acc, sizeof(cer_acc_) - 1);
+                  strncpy(cer_fr_, fr, sizeof(cer_fr_) - 1);
+                  cer_ok_++;
+                  cer_estado_ = 2;
+              } else {
+                  cer_err_++;
+                  cer_estado_ = 3;
+              }
+          }
+
+          // en el hilo de la pantalla: hace lo que decidio la IA
+          void OledDisplay::AplicarCerebro() {
+              static const char* const AC[] = {"dormir", "despertar", "hambre", "atencion", "feliz", "enojo", "sorpresa", "cantar", "bailar"};
+              int a = -1;
+              for (int i = 0; i < 9 && a < 0; i++) {
+                  if (strstr(cer_acc_, AC[i]) != nullptr) {
+                      a = i;
+                  }
+              }
+              strncpy(cer_ult_acc_, cer_acc_, sizeof(cer_ult_acc_) - 1);
+              strncpy(cer_ult_fr_, cer_fr_, sizeof(cer_ult_fr_) - 1);
+              if (modo_ != 0) {
+                  return;
+              }
+              if (dormida_ && a != 1) {
+                  return;
+              }
+              if (a == 1 && (!dormida_ || energia_ < 40)) {
+                  return;
+              }
+              if (a == 0 && (ojo_tick_ - ult_inter_) < 600) {
+                  return;
+              }
+              switch (a) {
+                  case 0:
+                      dormida_ = true;
+                      ActualizarOjos();
+                      break;
+                  case 1:
+                      dormida_ = false;
+                      ActualizarOjos();
+                      Reaccion(1, 30);
+                      break;
+                  case 2:
+                      Reaccion(2, 40);
+                      ServoGesto(2);
+                      break;
+                  case 3:
+                      Reaccion(6, 40);
+                      Chiflar(0);
+                      break;
+                  case 4:
+                      Reaccion(1, 40);
+                      ServoGesto(1);
+                      Chiflar(3);
+                      break;
+                  case 5:
+                      Reaccion(3, 40);
+                      ServoGesto(3);
+                      break;
+                  case 6:
+                      Reaccion(5, 30);
+                      Chiflar(0);
+                      break;
+                  case 7:
+                      Chiflar(strstr(cer_acc_, "tranq") != nullptr ? 2 : (strstr(cer_acc_, "enoj") != nullptr ? 0 : 1));
+                      break;
+                  case 8:
+                      Accion(22);
+                      break;
+                  default:
+                      break;
+              }
+              if (cer_fr_[0] == 0 || dormida_) {
+                  return;
+              }
+              Decir(cer_fr_, 60);
+          #if MASCOTA_VOZ
+              if (voz_on_ && Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
+                  char cue[200];
+                  snprintf(cue, sizeof(cue), "Te llamas %s. Decí con tus propias palabras, en una sola frase corta y apta para chicos, algo parecido a: %s", nombre_, cer_fr_);
+                  ult_voz_ = ojo_tick_;
+                  voz_diag_ = 1;
+                  voz_envios_++;
+                  voz_ult_env_ = ojo_tick_;
+                  Application::GetInstance().WakeWordInvoke(cue);
+              }
+          #endif
+          }
+
           void OledDisplay::CargarTextos() {
               nvs_handle_t h;
               if (nvs_open("mascota", NVS_READONLY, &h) != ESP_OK) {
@@ -3710,6 +4046,10 @@ jobs:
                   nvs_get_u8(nh, "voz", &vz);
                   nvs_get_u8(nh, "habla", &hb);
                   nvs_get_u8(nh, "escucha2", &es);
+                  size_t gql = sizeof(gq_key_);
+                  if (nvs_get_str(nh, "gqkey", gq_key_, &gql) != ESP_OK) {
+                      gq_key_[0] = 0;
+                  }
                   escucha_on_ = es != 0;
                   servo_on_ = sv != 0;
                   luces_on_ = lu != 0;
@@ -3861,6 +4201,7 @@ jobs:
               if (liberar_menu_ && modo_ == 0) {
                   LiberarMenu();
               }
+              TickCerebro();
               if (ojo_tick_ % 100 == 0) {
                   ESP_LOGW("MascotaMem", "libre=%u KB bloque=%u KB minimo=%u KB estado=%d", (unsigned)(esp_get_free_heap_size() / 1024),
                            (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024), (unsigned)(esp_get_minimum_free_heap_size() / 1024),
@@ -3877,7 +4218,7 @@ jobs:
                   bool charla = dst == kDeviceStateConnecting || dst == kDeviceStateListening || dst == kDeviceStateSpeaking;
                   if (charla && servidor_ != nullptr) {
                       DetenerServidor();
-                  } else if (!charla && servidor_ == nullptr && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
+                  } else if (!charla && servidor_ == nullptr && cer_estado_ == 0 && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
                       IniciarServidor();
                   }
               }
@@ -3972,8 +4313,8 @@ jobs:
                       snprintf(tt, sizeof(tt), "%.1f", d->amb_t_);
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
-                  char b[260];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+                  char b[320];
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
@@ -3981,7 +4322,8 @@ jobs:
                            (int)g_dht_err, gpio_get_level(PIN_IR) == 0 ? 1 : 0, (int)Application::GetInstance().GetDeviceState(),
                            (int)(esp_get_free_heap_size() / 1024), (int)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
                            (int)(esp_get_minimum_free_heap_size() / 1024),
-                           d->voz_diag_, d->voz_envios_, d->voz_ult_env_ < 0 ? -1 : (d->ojo_tick_ - d->voz_ult_env_) / 10);
+                           d->voz_diag_, d->voz_envios_, d->voz_ult_env_ < 0 ? -1 : (d->ojo_tick_ - d->voz_ult_env_) / 10,
+                           d->cer_cod_, d->cer_http_, d->cer_ok_, d->cer_err_, d->gq_key_[0] != 0 ? 1 : 0);
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
@@ -4015,6 +4357,27 @@ jobs:
                       }
                   }
                   return httpd_resp_send(r, "ok", 2);
+              };
+              auto clave = [](httpd_req_t* r) -> esp_err_t {
+                  auto* d = static_cast<OledDisplay*>(r->user_ctx);
+                  char q[160] = {0};
+                  char v[100] = {0};
+                  if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "v", v, sizeof(v)) == ESP_OK) {
+                      int n = 0;
+                      char lim[100];
+                      for (const char* p = v; *p != 0 && n < 99; p++) {
+                          if ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '_' || *p == '-') {
+                              lim[n++] = *p;
+                          }
+                      }
+                      lim[n] = 0;
+                      strncpy(d->gq_key_, lim, sizeof(d->gq_key_) - 1);
+                      d->gq_key_[sizeof(d->gq_key_) - 1] = 0;
+                      d->cer_prox_ = d->ojo_tick_ + 100;
+                      d->GuardarClave();
+                  }
+                  httpd_resp_set_type(r, "text/plain");
+                  return httpd_resp_send(r, d->gq_key_[0] != 0 ? "1" : "0", 1);
               };
               auto habla = [](httpd_req_t* r) -> esp_err_t {
                   auto* d = static_cast<OledDisplay*>(r->user_ctx);
@@ -4090,8 +4453,8 @@ jobs:
                   const char* uri;
                   esp_err_t (*fn)(httpd_req_t*);
               };
-              const Ruta rutas[9] = {
-                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg}, {"/n", textos},
+              const Ruta rutas[10] = {
+                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg}, {"/n", textos}, {"/q", clave},
               };
               for (int i = 0; i < 9; i++) {
                   httpd_uri_t u = {};
@@ -4164,7 +4527,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n#include <esp_log.h>\n#include <esp_heap_caps.h>\n#include <esp_system.h>\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <ctime>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n#include <esp_log.h>\n#include <esp_heap_caps.h>\n#include <esp_system.h>\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_http_client.h>\n#include <esp_crt_bundle.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <ctime>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
@@ -4174,7 +4537,7 @@ jobs:
           p = 'main/CMakeLists.txt'
           s = open(p, encoding='utf-8').read()
           if 'esp_http_server' not in s:
-              s = cambiar(s, 'esp_driver_dac\n', 'esp_driver_dac\n                        esp_http_server\n                        nvs_flash\n                        esp_netif\n                        esp_driver_gpio\n                        esp_timer\n                        esp_rom\n                        freertos\n')
+              s = cambiar(s, 'esp_driver_dac\n', 'esp_driver_dac\n                        esp_http_server\n                        esp_http_client\n                        esp-tls\n                        nvs_flash\n                        esp_netif\n                        esp_driver_gpio\n                        esp_timer\n                        esp_rom\n                        freertos\n')
           open(p, 'w', encoding='utf-8').write(s)
           print('Ojos de la mascota: parche aplicado')
           EOF
