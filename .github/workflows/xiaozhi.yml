@@ -498,6 +498,12 @@ jobs:
               int* CfgPtr(const char* k, int& mn, int& mx);
               bool Config(const char* k, int v);
               void CargarCfg();
+              // personalizacion
+              int dific_ = 1, otam_ = 1, osep_ = 1, opar_ = 1;
+              char nombre_[16] = "Tadi";
+              char frase_[2][20] = {"", ""};
+              bool Texto(const char* k, const char* v);
+              void CargarTextos();
               void PonerComida();
               int MoodEfectivo();
               void PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h, int top, int bot, int dy, int rad);'''
@@ -570,7 +576,8 @@ jobs:
           <button type=button class='mb y' id=m0 onclick="t(0)"><i>&#9881;&#65039;</i>Servo<small id=tg0></small></button>
           <button type=button class='mb k' id=m2 onclick="t(2)"><i>&#128225;</i>Infrarrojo<small id=tg2></small></button>
           <button type=button class='mb l' id=m3 onclick="t(3)"><i>&#10084;&#65039;</i>Vida propia<small id=tg3></small></button>
-          <button type=button class='mb p' onclick="go('p5')"><i>&#9200;</i>Reloj y alarma</button></div>
+          <button type=button class='mb p' onclick="go('p5')"><i>&#9200;</i>Reloj y alarma</button>
+          <button type=button class='mb b' onclick="go('p6')"><i>&#127912;</i>Personalizar</button></div>
           <div class=rot>&#127860; Darle de comer</div>
           <div class=cg><button type=button onclick='a(10)'>&#127822;</button><button type=button onclick='a(11)'>&#127828;</button><button type=button onclick='a(12)'>&#127846;</button><button type=button onclick='a(13)'>&#127858;</button><button type=button onclick='a(14)'>&#127798;&#65039;</button></div>
           <div class=rot>&#10024; Hacer algo</div>
@@ -603,6 +610,19 @@ jobs:
           <h3 style='margin-top:14px'>&#128276; Recordatorios</h3>
           <div id=rcs></div>
           <button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
+          <div class=pn id=p6><h3>&#127912; Personalizar</h3>
+          <h3 style='font-size:18px'>&#128062; Identidad</h3>
+          <div class=row><span class=l>Nombre</span><input class=in id=t_n maxlength=12 onchange="tx('n',this.value)"></div>
+          <div class=row><span class=l>Frase 1</span><input class=in id=t_f0 maxlength=15 onchange="tx('f0',this.value)"></div>
+          <div class=row><span class=l>Frase 2</span><input class=in id=t_f1 maxlength=15 onchange="tx('f1',this.value)"></div>
+          <div class=inf>Las frases salen a veces en la pantalla cuando esta aburrida. Sin acentos ni simbolos raros, maximo 15 letras.</div>
+          <h3 style='font-size:18px;margin-top:14px'>&#128064; Ojos</h3>
+          <div class=row><span class=l>Tamano</span><select class=in id=c_otam onchange="cf('otam',this.value)"><option value=0>Chicos</option><option value=1>Normales</option><option value=2>Grandes</option></select></div>
+          <div class=row><span class=l>Separacion</span><select class=in id=c_osep onchange="cf('osep',this.value)"><option value=0>Juntos</option><option value=1>Normal</option><option value=2>Separados</option></select></div>
+          <div class=row><span class=l>Parpadeo</span><select class=in id=c_opar onchange="cf('opar',this.value)"><option value=0>Poco</option><option value=1>Normal</option><option value=2>Mucho</option></select></div>
+          <h3 style='font-size:18px;margin-top:14px'>&#127918; Juegos</h3>
+          <div class=row><span class=l>Dificultad</span><select class=in id=c_dif onchange="cf('dif',this.value)"><option value=0>Facil</option><option value=1>Normal</option><option value=2>Dificil</option></select></div>
+          <button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p4><h3>&#128172; Habla</h3>
           <div class=inf>Cada tanto dice algo sola: aparece en la pantalla y, si la voz de la IA esta prendida, tambien lo dice en voz alta.</div>
           <button type=button class=op id=h0 onclick='hb(0)'>No habla sola</button>
@@ -634,7 +654,10 @@ jobs:
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
           g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
-          var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t'],CV={};
+          var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
+          function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
+          function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
+          ln();
           function cf(k,v){fetch('/c?k='+k+'&v='+v).then(lg);}
           function tg(k){cf(k,CV[k]==1?0:1);}
           function hm(k,x){if(x==''){cf(k,-1);return;}var p=x.split(':');cf(k,parseInt(p[0])*60+parseInt(p[1]));}
@@ -671,6 +694,10 @@ jobs:
               m = tmv.tm_min;
               wd = tmv.tm_wday;
               return true;
+          }
+
+          static int esc_dif(int dif, int ms) {
+              return dif == 0 ? ms * 13 / 10 : (dif == 2 ? ms * 3 / 4 : ms);
           }
 
           static float c100(float v) {
@@ -1328,7 +1355,16 @@ jobs:
               ultima = k;
               static const int M[7] = {1, 2, 4, 1, 2, 4, 2};
               Reaccion((g == 0 && (rand() % 2) == 0) ? 6 : M[g], 40);
-              Decir(F_TABLA[g][k], 45);
+              const char* texto = F_TABLA[g][k];
+              if (g == 0 && (rand() % 4) == 0) {
+                  int f = rand() % 2;
+                  if (frase_[f][0] != 0) {
+                      texto = frase_[f];
+                  } else if (frase_[1 - f][0] != 0) {
+                      texto = frase_[1 - f];
+                  }
+              }
+              Decir(texto, 45);
               if (g == 6) {
                   ServoGesto(3);
               } else if (g == 1) {
@@ -1346,7 +1382,7 @@ jobs:
                   auto& app = Application::GetInstance();
                   if (app.GetDeviceState() == kDeviceStateIdle) {
                       ult_voz_ = ojo_tick_;
-                      app.WakeWordInvoke(F_PEDIDO[g]);
+                      app.WakeWordInvoke(std::string("Te llamas ") + nombre_ + ". " + F_PEDIDO[g]);
                   }
               }
           #else
@@ -1785,10 +1821,10 @@ jobs:
                       case 4: SalirModo(); accion_pedida_ = 22; break;
                       case 5: {
                           SalirModo();
-                          char b[96];
+                          char b[120];
                           static const char* const ET[3] = {"Bebe", "Joven", "Adulta"};
-                          snprintf(b, sizeof(b), "Comida %d  Animo %d\nEnergia %d  Atenc %d\n%s  Racha %d", (int)comida_, (int)animo_, (int)energia_, (int)atencion_,
-                                   enferma_ ? "Enferma" : ET[etapa_], racha_);
+                          snprintf(b, sizeof(b), "Comida %d  Animo %d\nEnergia %d  Atenc %d\n%s %s  Racha %d", (int)comida_, (int)animo_, (int)energia_, (int)atencion_,
+                                   nombre_, enferma_ ? "Enferma" : ET[etapa_], racha_);
                           MostrarTexto(b, 60);
                           break;
                       }
@@ -1884,7 +1920,7 @@ jobs:
                   case 2:
                       if (bDown || dt > 1500) {
                           int rt = (int)dt;
-                          int pts = rt < 1500 ? (rt < 350 ? 3 : (rt < 600 ? 2 : 1)) : 0;
+                          int pts = rt < esc_dif(dific_, 1500) ? (rt < esc_dif(dific_, 350) ? 3 : (rt < esc_dif(dific_, 600) ? 2 : 1)) : 0;
                           j_total_ += pts;
                           snprintf(b, sizeof(b), "%d ms  +%d", rt, pts);
                           FondoJuego(false);
@@ -1985,9 +2021,9 @@ jobs:
                       }
                       break;
                   case 2:   // le muestra la secuencia
-                      if (sim_lit_ && dt >= 350) {
+                      if (sim_lit_ && dt >= esc_dif(dific_, 350)) {
                           SimonApagar();
-                      } else if (!sim_lit_ && dt >= 500) {
+                      } else if (!sim_lit_ && dt >= esc_dif(dific_, 500)) {
                           sim_i_++;
                           j_t0_ = t;
                           if (sim_i_ >= sim_n_) {
@@ -2066,7 +2102,7 @@ jobs:
               d_vy_ = 0;
               d_off_ = 0;
               d_pf_ = 0;
-              d_sp_ = 3.0f;
+              d_sp_ = 3.0f + (dific_ - 1) * 0.7f;
               d_frame_ = 0;
               d_gap_ = 80;
               d_pts_ = 0;
@@ -2108,7 +2144,7 @@ jobs:
                   }
               }
               bool agachado = ag && d_dy_ == 0;
-              d_sp_ = 3.0f + d_pts_ / 500.0f;
+              d_sp_ = 3.0f + (dific_ - 1) * 0.7f + d_pts_ / 500.0f;
               if (d_sp_ > 6.5f) {
                   d_sp_ = 6.5f;
               }
@@ -2533,10 +2569,16 @@ jobs:
                   m = 0;
               }
               int w = T[m][0], hl = T[m][1], hr = T[m][2], top = T[m][3], bot = T[m][4], dy = T[m][5], rad = T[m][6];
+              {
+                  int pct = otam_ == 0 ? 85 : (otam_ == 2 ? 115 : 100);
+                  w = std::min(w * pct / 100, 46);
+                  hl = std::min(hl * pct / 100, 58);
+                  hr = std::min(hr * pct / 100, 58);
+              }
               bool mate = modo_ == 5 && height_ >= 48;
               bool comiendo = (comer_t_ > 0 || mate) && height_ >= 48;
               bool cerrados = !comiendo && (ojo_blink_ > 0 || dormida_);
-              int sep = 24;
+              int sep = 24 + (osep_ - 1) * 5;
               if (comiendo) {
                   // come: ojos chicos arriba que mastican, la comida abajo (como en tu sketch)
                   bool mastica = ((comer_t_ / 2) % 2) == 0;
@@ -2607,7 +2649,7 @@ jobs:
               uint32_t sg = 17;
               auto mz = [&sg](int v) { sg = sg * 31u + (uint32_t)(v + 1000); };
               mz(wl); mz(hl); mz(wr); mz(hr); mz(top); mz(bot); mz(dy); mz(rad); mz(mx); mz(my);
-              mz(pgx); mz(pgy); mz(pdx_); mz(pdy_); mz(bizco_); mz(ojo_estilo_);
+              mz(pgx); mz(pgy); mz(pdx_); mz(pdy_); mz(bizco_); mz(ojo_estilo_); mz(sep);
               mz(comiendo ? comer_t_ + 1 : 0); mz(mate ? (m_feliz_ ? 2 : 1) : 0); mz(comer_tipo_); mz(comer_asco_ ? 1 : 0); mz(cerrados ? 1 : 0);
               if (sg == ult_sig_) {
                   return;
@@ -2829,7 +2871,7 @@ jobs:
                   if (hora_local(tz_horas_, h, m, wd)) {
                       snprintf(cue, sizeof(cue), "Son las %d y %02d. Despertá a tu dueño con alegría, decile la hora en una frase corta.", h, m);
                       ult_voz_ = ojo_tick_;
-                      Application::GetInstance().WakeWordInvoke(cue);
+                      Application::GetInstance().WakeWordInvoke(std::string("Te llamas ") + nombre_ + ". " + cue);
                   }
               }
           #endif
@@ -2944,7 +2986,7 @@ jobs:
 
           // ---------- ajustes que llegan desde la pagina ----------
           static const char* const CFG_K[] = {"ron", "tz", "alon", "alm", "ald", "alme", "alh", "hon", "hd", "hh",
-                                              "r0m", "r0t", "r1m", "r1t", "r2m", "r2t", "r3m", "r3t"};
+                                              "r0m", "r0t", "r1m", "r1t", "r2m", "r2t", "r3m", "r3t", "dif", "otam", "osep", "opar"};
           #define CFG_N ((int)(sizeof(CFG_K) / sizeof(CFG_K[0])))
 
           int* OledDisplay::CfgPtr(const char* k, int& mn, int& mx) {
@@ -2960,6 +3002,10 @@ jobs:
               if (strcmp(k, "hon") == 0) { return &hor_on_; }
               if (strcmp(k, "hd") == 0) { mx = 23; return &hor_desde_; }
               if (strcmp(k, "hh") == 0) { mx = 23; return &hor_hasta_; }
+              if (strcmp(k, "dif") == 0) { mx = 2; return &dific_; }
+              if (strcmp(k, "otam") == 0) { mx = 2; return &otam_; }
+              if (strcmp(k, "osep") == 0) { mx = 2; return &osep_; }
+              if (strcmp(k, "opar") == 0) { mx = 2; return &opar_; }
               if (k[0] == 'r' && k[1] >= '0' && k[1] <= '3' && (k[2] == 'm' || k[2] == 't') && k[3] == 0) {
                   int i = k[1] - '0';
                   if (k[2] == 'm') { mn = -1; mx = 1439; return &rec_min_[i]; }
@@ -2988,6 +3034,67 @@ jobs:
                   ult_min_ = -1;
               }
               return true;
+          }
+
+
+          bool OledDisplay::Texto(const char* k, const char* v) {
+              char limpio[20] = {0};
+              int n = 0;
+              int max = strcmp(k, "n") == 0 ? 12 : 15;
+              for (const char* p = v; *p != 0 && n < max; p++) {
+                  char c = *p;
+                  if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '!' || c == '?' || c == '.' || c == ',') {
+                      limpio[n++] = c;
+                  } else if (c == '+') {
+                      limpio[n++] = ' ';
+                  }
+              }
+              const char* nk = nullptr;
+              if (strcmp(k, "n") == 0) {
+                  if (n == 0) {
+                      return false;
+                  }
+                  strcpy(nombre_, limpio);
+                  nk = "nombre";
+              } else if (strcmp(k, "f0") == 0) {
+                  strcpy(frase_[0], limpio);
+                  nk = "frase0";
+              } else if (strcmp(k, "f1") == 0) {
+                  strcpy(frase_[1], limpio);
+                  nk = "frase1";
+              } else {
+                  return false;
+              }
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READWRITE, &h) == ESP_OK) {
+                  nvs_set_str(h, nk, limpio);
+                  nvs_commit(h);
+                  nvs_close(h);
+              }
+              return true;
+          }
+
+          void OledDisplay::CargarTextos() {
+              nvs_handle_t h;
+              if (nvs_open("mascota", NVS_READONLY, &h) != ESP_OK) {
+                  return;
+              }
+              size_t len = sizeof(nombre_);
+              char tmp[20];
+              len = sizeof(tmp);
+              if (nvs_get_str(h, "nombre", tmp, &len) == ESP_OK && tmp[0] != 0) {
+                  strncpy(nombre_, tmp, sizeof(nombre_) - 1);
+                  nombre_[sizeof(nombre_) - 1] = 0;
+              }
+              for (int i = 0; i < 2; i++) {
+                  len = sizeof(tmp);
+                  char k[8] = {'f', 'r', 'a', 's', 'e', (char)('0' + i), 0, 0};
+                  if (nvs_get_str(h, k, tmp, &len) == ESP_OK) {
+                      strncpy(frase_[i], tmp, sizeof(frase_[i]) - 1);
+                      frase_[i][sizeof(frase_[i]) - 1] = 0;
+                  }
+              }
+              nvs_close(h);
           }
 
           void OledDisplay::CargarCfg() {
@@ -3356,6 +3463,7 @@ jobs:
 
               CargarVida2();
               CargarCfg();
+              CargarTextos();
               CrearMenu();
 
               // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
@@ -3459,7 +3567,10 @@ jobs:
                   ojo_blink_--;
               } else if (ojo_tick_ >= ojo_next_) {
                   ojo_blink_ = 2;
-                  ojo_next_ = ojo_tick_ + 30 + rand() % 50;
+                  {
+                      int base = 30 + rand() % 50;
+                      ojo_next_ = ojo_tick_ + (opar_ == 0 ? base * 2 : (opar_ == 2 ? base / 2 : base));
+                  }
               }
               ActualizarOjos();
           }
@@ -3577,7 +3688,7 @@ jobs:
               };
               auto leer_cfg = [](httpd_req_t* r) -> esp_err_t {
                   auto* d = static_cast<OledDisplay*>(r->user_ctx);
-                  char b[160];
+                  char b[200];
                   int n = 0;
                   for (int i = 0; i < CFG_N; i++) {
                       int mn, mx;
@@ -3587,14 +3698,29 @@ jobs:
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, n);
               };
+              auto textos = [](httpd_req_t* r) -> esp_err_t {
+                  auto* d = static_cast<OledDisplay*>(r->user_ctx);
+                  char q[96] = {0};
+                  char k[4] = {0};
+                  char v[40] = {0};
+                  if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
+                      httpd_query_key_value(q, "k", k, sizeof(k)) == ESP_OK) {
+                      httpd_query_key_value(q, "v", v, sizeof(v));
+                      d->Texto(k, v);
+                  }
+                  char b[64];
+                  int n = snprintf(b, sizeof(b), "%s|%s|%s", d->nombre_, d->frase_[0], d->frase_[1]);
+                  httpd_resp_set_type(r, "text/plain");
+                  return httpd_resp_send(r, b, n);
+              };
               struct Ruta {
                   const char* uri;
                   esp_err_t (*fn)(httpd_req_t*);
               };
-              const Ruta rutas[8] = {
-                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg},
+              const Ruta rutas[9] = {
+                  {"/", raiz}, {"/e", estado}, {"/s", elegir}, {"/t", alternar}, {"/h", habla}, {"/a", accion}, {"/c", cambiar_cfg}, {"/g", leer_cfg}, {"/n", textos},
               };
-              for (int i = 0; i < 8; i++) {
+              for (int i = 0; i < 9; i++) {
                   httpd_uri_t u = {};
                   u.uri = rutas[i].uri;
                   u.method = HTTP_GET;
