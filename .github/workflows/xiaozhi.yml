@@ -601,7 +601,7 @@ jobs:
           <div class=row><span class=l>&#9889; Energia</span><div class=bar><div id=b2 style='background:#35b8ff'></div></div><em id=v2>-</em></div>
           <div class=row><span class=l>&#128064; Atencion</span><div class=bar><div id=b3 style='background:#3de0a0'></div></div><em id=v3>-</em></div></div>
           <div class=st><h4>&#127777;&#65039; Ambiente</h4><div class=inf style='font-size:20px'>Temperatura: <b id=tp>-</b><br>Humedad: <b id=hu>-</b></div></div>
-          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b></div></div>
+          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b><br>Memoria libre: <b id=dme>-</b></div></div>
           </div>
           <div class=pn id=p2><h3>&#128064; Ojos</h3><div id=lst></div><button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p5><h3>&#9200; Reloj, alarma y horarios</h3>
@@ -666,7 +666,7 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
           function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
@@ -3758,6 +3758,11 @@ jobs:
                   }
               }
               ojo_tick_++;
+              if (ojo_tick_ % 100 == 0) {
+                  ESP_LOGW("MascotaMem", "libre=%u KB bloque=%u KB minimo=%u KB estado=%d", (unsigned)(esp_get_free_heap_size() / 1024),
+                           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024), (unsigned)(esp_get_minimum_free_heap_size() / 1024),
+                           (int)Application::GetInstance().GetDeviceState());
+              }
               if (ojo_tick_ % 10 == 0) {
                   TickHora();
               }
@@ -3856,13 +3861,15 @@ jobs:
                       snprintf(tt, sizeof(tt), "%.1f", d->amb_t_);
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
-                  char b[220];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d",
+                  char b[240];
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
                            d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh, d->escucha_on_ ? 1 : 0,
-                           (int)g_dht_err, gpio_get_level(PIN_IR) == 0 ? 1 : 0, (int)Application::GetInstance().GetDeviceState());
+                           (int)g_dht_err, gpio_get_level(PIN_IR) == 0 ? 1 : 0, (int)Application::GetInstance().GetDeviceState(),
+                           (int)(esp_get_free_heap_size() / 1024), (int)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
+                           (int)(esp_get_minimum_free_heap_size() / 1024));
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
@@ -4033,7 +4040,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <ctime>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n#include <esp_log.h>\n#include <esp_heap_caps.h>\n#include <esp_system.h>\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include <ctime>\n#include <atomic>\n#include "board.h"\n#include "mascota_estado.h"')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
