@@ -266,6 +266,8 @@ jobs:
               lv_obj_t* ip_box_ = nullptr;
               lv_obj_t* ip_label_ = nullptr;
               void* servidor_ = nullptr;
+              bool red_lista_ = false;
+              void DetenerServidor();
               bool ojo_oculto_ = false;
               int ojo_estilo_ = 0;
               int ojo_mood_ = 0;
@@ -1470,7 +1472,7 @@ jobs:
                   Accion(a);
               }
               // siempre escuchando: si la conversacion se cerro (silencio, error), la abre de nuevo sin tocar el boton
-              if (escucha_on_ && servidor_ != nullptr && est == 0 && ojo_tick_ >= escucha_prox_) {
+              if (escucha_on_ && red_lista_ && est == 0 && ojo_tick_ >= escucha_prox_) {
                   escucha_prox_ = ojo_tick_ + 50;
                   auto& app = Application::GetInstance();
                   if (app.GetDeviceState() == kDeviceStateIdle) {
@@ -3856,8 +3858,14 @@ jobs:
               if (modo_ < 2) {
                   LucesEstado(est);
               }
-              if (servidor_ == nullptr && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
-                  IniciarServidor();
+              {
+                  DeviceState dst = Application::GetInstance().GetDeviceState();
+                  bool charla = dst == kDeviceStateConnecting || dst == kDeviceStateListening || dst == kDeviceStateSpeaking;
+                  if (charla && servidor_ != nullptr) {
+                      DetenerServidor();
+                  } else if (!charla && servidor_ == nullptr && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
+                      IniciarServidor();
+                  }
               }
               if (ojo_ip_ticks_ > 0) {
                   ojo_ip_ticks_--;
@@ -4079,10 +4087,22 @@ jobs:
                   httpd_register_uri_handler(srv, &u);
               }
               servidor_ = srv;
+              if (red_lista_) {
+                  return;   // reinicio tras una conversacion: sin cartel
+              }
+              red_lista_ = true;
 
               char txt[48];
               snprintf(txt, sizeof(txt), "Configurar:\n" IPSTR, IP2STR(&ip.ip));
               MostrarTexto(txt, 250);
+          }
+
+          // durante una conversacion la memoria hace falta para el audio y la conexion segura: se apaga la pagina y vuelve al terminar
+          void OledDisplay::DetenerServidor() {
+              if (servidor_ != nullptr) {
+                  httpd_stop((httpd_handle_t)servidor_);
+                  servidor_ = nullptr;
+              }
           }
 
           void OledDisplay::AplicarOjos(const char* emotion) {
