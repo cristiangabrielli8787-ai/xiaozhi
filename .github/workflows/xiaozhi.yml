@@ -283,6 +283,9 @@ jobs:
               char cer_ult_acc_[16] = {0};
               char cer_ult_fr_[48] = {0};
               char* cer_q_ = nullptr;
+              int cer_pre_ = 0;
+              int cer_lib_kb_ = 0;
+              int cer_blq_kb_ = 0;
               void TickCerebro();
               void CerebroPedir();
               void AplicarCerebro();
@@ -692,7 +695,7 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';var VZ=['sin intentos todavia','orden enviada','APAGADA: activala en Habla','esperando el intervalo','chiflo en vez de hablar','la IA estaba ocupada','esta version no la tiene'];var CC=['sin clave (pegala abajo)','esperando su turno','pidiendo a Groq...','ok','poca memoria para conectar','sin conexion','Groq respondio con error','respuesta rara'];g('dgq').innerText=(CC[parseInt(v[25])]||v[25])+(v[26]!='0'?' (http '+v[26]+')':'')+' | ok: '+v[27]+' | errores: '+v[28];g('dvz').innerText=(VZ[parseInt(v[22])]||v[22])+' | enviadas: '+v[23]+' | ultima hace '+(v[24]=='-1'?'nunca':v[24]+' s');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';var VZ=['sin intentos todavia','orden enviada','APAGADA: activala en Habla','esperando el intervalo','chiflo en vez de hablar','la IA estaba ocupada','esta version no la tiene'];var CC=['sin clave (pegala abajo)','esperando su turno','pidiendo a Groq...','ok','poca memoria para conectar','sin conexion','Groq respondio con error','respuesta rara'];g('dgq').innerText=(CC[parseInt(v[25])]||v[25])+(v[26]!='0'?' (http '+v[26]+')':'')+(v[25]=='4'?' (tenia '+v[30]+' KB libres y bloque de '+v[31]+' KB; necesita 38 y 12)':'')+' | ok: '+v[27]+' | errores: '+v[28];g('dvz').innerText=(VZ[parseInt(v[22])]||v[22])+' | enviadas: '+v[23]+' | ultima hace '+(v[24]=='-1'?'nunca':v[24]+' s');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
           function gq(){var k=g('gqk').value.trim();fetch('/q?v='+encodeURIComponent(k)).then(function(r){return r.text();}).then(function(t){g('gqs').innerText=(t=='1'?'Clave guardada':'Clave borrada');g('gqk').value='';});}
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
@@ -3473,14 +3476,24 @@ jobs:
                   cer_prox_ = ojo_tick_ + 150;
                   return;
               }
+              if (cer_pre_ == 0) {
+                  // primero apaga la pagina y espera un momento: FreeRTOS libera su memoria unos instantes despues
+                  DetenerServidor();
+                  cer_pre_ = 4;
+                  return;
+              }
+              if (--cer_pre_ > 0) {
+                  return;
+              }
               cer_prox_ = ojo_tick_ + 600 + rand() % 600;
-              DetenerServidor();   // libera memoria para la conexion segura; la pagina vuelve sola al terminar
-              if (esp_get_free_heap_size() < 38 * 1024 || heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 16 * 1024) {
+              cer_lib_kb_ = (int)(esp_get_free_heap_size() / 1024);
+              cer_blq_kb_ = (int)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024);
+              if (cer_lib_kb_ < 38 || cer_blq_kb_ < 12) {
                   cer_cod_ = 4;
                   cer_err_++;
                   return;
               }
-              char* q = (char*)malloc(1100);
+              char* q = (char*)malloc(1000);
               if (q == nullptr) {
                   cer_cod_ = 4;
                   cer_err_++;
@@ -3490,22 +3503,22 @@ jobs:
               if (!hora_local(tz_horas_, h, m, wd)) {
                   h = -1;
               }
-              int n = snprintf(q, 1100, "Te llamas %s. Hora: %d. Hambre (0 muerta de hambre, 100 llena): %d. Energia: %d. Animo: %d. Atencion: %d. Estas %s.",
+              int n = snprintf(q, 1000, "Te llamas %s. Hora: %d. Hambre (0 muerta de hambre, 100 llena): %d. Energia: %d. Animo: %d. Atencion: %d. Estas %s.",
                                nombre_, h, (int)comida_, (int)energia_, (int)animo_, (int)atencion_, dormida_ ? "dormida" : "despierta");
-              if (amb_ok_ && n > 0 && n < 900) {
-                  n += snprintf(q + n, 1100 - n, " Temperatura del cuarto: %.1f grados, humedad %d%%.", amb_t_, amb_h_);
+              if (amb_ok_ && n > 0 && n < 800) {
+                  n += snprintf(q + n, 1000 - n, " Temperatura del cuarto: %.1f grados, humedad %d%%.", amb_t_, amb_h_);
               }
               if (enferma_ && n > 0 && n < 900) {
-                  n += snprintf(q + n, 1100 - n, " Estas enferma.");
+                  n += snprintf(q + n, 1000 - n, " Estas enferma.");
               }
               if (n > 0 && n < 900) {
-                  n += snprintf(q + n, 1100 - n, " Minutos sin que nadie te toque: %d.", (int)((ojo_tick_ - ult_inter_) / 600));
+                  n += snprintf(q + n, 1000 - n, " Minutos sin que nadie te toque: %d.", (int)((ojo_tick_ - ult_inter_) / 600));
               }
               if (cer_ult_acc_[0] != 0 && n > 0 && n < 900) {
-                  n += snprintf(q + n, 1100 - n, " Tu ultima decision fue '%s' y dijiste '%s': no repitas ni la accion ni la frase.", cer_ult_acc_, cer_ult_fr_);
+                  n += snprintf(q + n, 1000 - n, " Tu ultima decision fue '%s' y dijiste '%s': no repitas ni la accion ni la frase.", cer_ult_acc_, cer_ult_fr_);
               }
               if (n > 0 && n < 1000) {
-                  snprintf(q + n, 1100 - n, " Tema para tu frase: %s. Que haces ahora?", CER_TEMAS[rand() % (int)(sizeof(CER_TEMAS) / sizeof(CER_TEMAS[0]))]);
+                  snprintf(q + n, 1000 - n, " Tema para tu frase: %s. Que haces ahora?", CER_TEMAS[rand() % (int)(sizeof(CER_TEMAS) / sizeof(CER_TEMAS[0]))]);
               }
               cer_q_ = q;
               cer_estado_ = 1;
@@ -3530,10 +3543,10 @@ jobs:
               int http = 0;
               char acc[16] = {0};
               char fr[48] = {0};
-              char* cuerpo = (char*)malloc(2200);
-              char* resp = (char*)malloc(3072);
+              char* cuerpo = (char*)malloc(1900);
+              char* resp = (char*)malloc(2304);
               if (q != nullptr && cuerpo != nullptr && resp != nullptr) {
-                  int bl = snprintf(cuerpo, 2200,
+                  int bl = snprintf(cuerpo, 1900,
                                     "{\"model\":\"openai/gpt-oss-20b\",\"messages\":[{\"role\":\"system\",\"content\":\"%s\"},"
                                     "{\"role\":\"user\",\"content\":\"%s\"}],\"temperature\":1.0,\"stream\":false,"
                                     "\"reasoning_effort\":\"low\",\"include_reasoning\":false,\"max_completion_tokens\":400}",
@@ -3558,8 +3571,8 @@ jobs:
                               esp_http_client_fetch_headers(c);
                               http = esp_http_client_get_status_code(c);
                               int total = 0;
-                              while (total < 3071) {
-                                  int r = esp_http_client_read(c, resp + total, 3071 - total);
+                              while (total < 2303) {
+                                  int r = esp_http_client_read(c, resp + total, 2303 - total);
                                   if (r <= 0) {
                                       break;
                                   }
@@ -4314,7 +4327,7 @@ jobs:
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
                   char b[320];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
@@ -4323,7 +4336,8 @@ jobs:
                            (int)(esp_get_free_heap_size() / 1024), (int)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
                            (int)(esp_get_minimum_free_heap_size() / 1024),
                            d->voz_diag_, d->voz_envios_, d->voz_ult_env_ < 0 ? -1 : (d->ojo_tick_ - d->voz_ult_env_) / 10,
-                           d->cer_cod_, d->cer_http_, d->cer_ok_, d->cer_err_, d->gq_key_[0] != 0 ? 1 : 0);
+                           d->cer_cod_, d->cer_http_, d->cer_ok_, d->cer_err_, d->gq_key_[0] != 0 ? 1 : 0,
+                           d->cer_lib_kb_, d->cer_blq_kb_);
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
