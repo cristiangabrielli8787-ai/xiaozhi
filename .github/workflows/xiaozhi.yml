@@ -3475,7 +3475,7 @@ jobs:
               }
               cer_prox_ = ojo_tick_ + 600 + rand() % 600;
               DetenerServidor();   // libera memoria para la conexion segura; la pagina vuelve sola al terminar
-              if (esp_get_free_heap_size() < 50 * 1024 || heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 18 * 1024) {
+              if (esp_get_free_heap_size() < 38 * 1024 || heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 16 * 1024) {
                   cer_cod_ = 4;
                   cer_err_++;
                   return;
@@ -3513,7 +3513,7 @@ jobs:
               if (xTaskCreate([](void* arg) {
                   static_cast<OledDisplay*>(arg)->CerebroPedir();
                   vTaskDelete(nullptr);
-              }, "cerebro", 8192, this, 3, nullptr) != pdPASS) {
+              }, "cerebro", 7168, this, 3, nullptr) != pdPASS) {
                   cer_estado_ = 0;
                   free(cer_q_);
                   cer_q_ = nullptr;
