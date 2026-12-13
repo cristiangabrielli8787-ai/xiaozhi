@@ -267,6 +267,9 @@ jobs:
               lv_obj_t* ip_label_ = nullptr;
               void* servidor_ = nullptr;
               bool red_lista_ = false;
+              int voz_diag_ = 0;
+              int voz_envios_ = 0;
+              int voz_ult_env_ = -1;
               void DetenerServidor();
               bool ojo_oculto_ = false;
               int ojo_estilo_ = 0;
@@ -606,7 +609,7 @@ jobs:
           <div class=row><span class=l>&#9889; Energia</span><div class=bar><div id=b2 style='background:#35b8ff'></div></div><em id=v2>-</em></div>
           <div class=row><span class=l>&#128064; Atencion</span><div class=bar><div id=b3 style='background:#3de0a0'></div></div><em id=v3>-</em></div></div>
           <div class=st><h4>&#127777;&#65039; Ambiente</h4><div class=inf style='font-size:20px'>Temperatura: <b id=tp>-</b><br>Humedad: <b id=hu>-</b></div></div>
-          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b><br>Memoria libre: <b id=dme>-</b></div></div>
+          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b><br>Memoria libre: <b id=dme>-</b><br>Voz de la IA: <b id=dvz>-</b></div></div>
           </div>
           <div class=pn id=p2><h3>&#128064; Ojos</h3><div id=lst></div><button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p5><h3>&#9200; Reloj, alarma y horarios</h3>
@@ -671,7 +674,7 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['desconocido','arrancando','configurando wifi','reposo','conectando','escuchando','hablando','aviso','actualizando','ACTIVANDO: falta vincular en xiaozhi.me (mira el codigo en la pantalla)','prueba de audio','error grave'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('dme').innerText=v[19]+' KB (bloque mayor '+v[20]+' KB, minimo '+v[21]+' KB)';var VZ=['sin intentos todavia','orden enviada','APAGADA: activala en Habla','esperando el intervalo','chiflo en vez de hablar','la IA estaba ocupada','esta version no la tiene'];g('dvz').innerText=(VZ[parseInt(v[22])]||v[22])+' | enviadas: '+v[23]+' | ultima hace '+(v[24]=='-1'?'nunca':v[24]+' s');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
           function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
@@ -1416,18 +1419,29 @@ jobs:
               }
               // aburrida o contenta: a veces chifla en vez de hablar
               if (!manual && (g == 0 || g == 3) && (rand() % 2) == 0) {
+                  voz_diag_ = 4;
                   Chiflar(rand() % 2 == 0 ? 0 : 2);
                   return;
               }
           #if MASCOTA_VOZ
-              if (voz_on_ && (manual || ojo_tick_ - ult_voz_ >= (habla_modo_ == 2 ? 800 : 1800))) {
+              if (!voz_on_) {
+                  voz_diag_ = 2;
+              } else if (!manual && ojo_tick_ - ult_voz_ < (habla_modo_ == 2 ? 800 : 1800)) {
+                  voz_diag_ = 3;
+              } else {
                   auto& app = Application::GetInstance();
                   if (app.GetDeviceState() == kDeviceStateIdle) {
                       ult_voz_ = ojo_tick_;
+                      voz_diag_ = 1;
+                      voz_envios_++;
+                      voz_ult_env_ = ojo_tick_;
                       app.WakeWordInvoke(std::string("Te llamas ") + nombre_ + ". " + F_PEDIDO[g]);
+                  } else {
+                      voz_diag_ = 5;
                   }
               }
           #else
+              voz_diag_ = 6;
               (void)F_PEDIDO;
           #endif
           }
@@ -3958,15 +3972,16 @@ jobs:
                       snprintf(tt, sizeof(tt), "%.1f", d->amb_t_);
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
-                  char b[240];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d",
+                  char b[260];
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
                            d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh, d->escucha_on_ ? 1 : 0,
                            (int)g_dht_err, gpio_get_level(PIN_IR) == 0 ? 1 : 0, (int)Application::GetInstance().GetDeviceState(),
                            (int)(esp_get_free_heap_size() / 1024), (int)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
-                           (int)(esp_get_minimum_free_heap_size() / 1024));
+                           (int)(esp_get_minimum_free_heap_size() / 1024),
+                           d->voz_diag_, d->voz_envios_, d->voz_ult_env_ < 0 ? -1 : (d->ojo_tick_ - d->voz_ult_env_) / 10);
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
