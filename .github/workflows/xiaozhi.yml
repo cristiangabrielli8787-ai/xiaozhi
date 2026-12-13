@@ -238,7 +238,7 @@ jobs:
 
           DECL = r'''
 
-              // ===== Ojos de la mascota (pantalla completa) =====
+              // ===== Ojos, luces, servo, infrarrojo, temperatura y vida propia de la mascota =====
               lv_obj_t* cara_ = nullptr;
               lv_obj_t* eye_l_ = nullptr;
               lv_obj_t* eye_r_ = nullptr;
@@ -256,95 +256,90 @@ jobs:
               int ojo_tick_ = 0;
               int ojo_next_ = 30;
               int ojo_ip_ticks_ = 0;
+              int ojo_mx_ = 0;
+              int ojo_my_ = 0;
+              int mira_ticks_ = 0;
+              // ajustes (se cambian desde la pagina web)
               bool servo_on_ = true;
               bool luces_on_ = true;
+              bool ir_on_ = true;
+              bool vida_on_ = true;
+              // servo
               bool servo_activo_ = false;
               int servo_patron_ = 0;
               int servo_t_ = 0;
               int servo_us_ = 1500;
               int servo_libre_ = 0;
-              void InitHardware();
-              void LucesEstado(int estado);
-              void ServoGesto(int mood);
-              void TickServo();
-              void ServoPulso(int us);
+              // infrarrojo
+              bool ir_pres_ = false;
+              bool ir_largo_ = false;
+              bool ir_comio_ = false;
+              int64_t ir_ini_ = 0;
+              int64_t ir_car_ = 0;
+              int ir_evento_ = 0;
+              // temperatura y humedad
+              bool amb_ok_ = false;
+              float amb_t_ = 0;
+              int amb_h_ = 0;
+              int amb_hant_ = -1;
+              bool soplido_ = false;
+              // vida propia
+              float comida_ = 70;
+              float energia_ = 80;
+              float animo_ = 70;
+              float atencion_ = 60;
+              bool dormida_ = false;
+              int ult_inter_ = 0;
+              int vida_mood_ = -1;
+              int vida_ticks_ = 0;
+              int azar_prox_ = 150;
+              int clima_prox_ = 3000;
+              int texto_prox_ = 1800;
+              int hambre_prox_ = 600;
+
               void CrearOjos();
               void ActualizarOjos();
               void TickOjos();
               void AplicarOjos(const char* emotion);
               void IniciarServidor();
               void GuardarEstilo();
+              void InitHardware();
+              void LucesEstado(int estado);
+              void ServoGesto(int mood);
+              void TickServo();
+              void ServoPulso(int us);
+              void TickIR();
+              void TaskDht();
+              void TickVida(int est);
+              void Interaccion();
+              void Reaccion(int mood, int ticks);
+              void MostrarTexto(const char* texto, int ticks);
+              int MoodEfectivo();
               void PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h, int top, int bot, int dy, int rad);'''
 
           CODIGO = r'''
 
-          // ===== Ojos de la mascota (dibujados con LVGL, a pantalla completa) =====
+          // ===== Mascota: ojos, luces, servo, infrarrojo, temperatura y vida propia =====
           static const char* const NOMBRES_ESTILO[6] = {
               "Redondeados", "Cuadrados", "Circulares", "Ovalados altos", "Ovalados anchos", "Ciclope"
           };
-
           static const gpio_num_t PIN_LED_R = GPIO_NUM_26;
           static const gpio_num_t PIN_LED_Y = GPIO_NUM_27;
           static const gpio_num_t PIN_LED_G = GPIO_NUM_33;
           static const gpio_num_t PIN_SERVO = GPIO_NUM_13;
-          static const int SERVO_AMPL_US = 320;   // cuanto se mueve a cada lado del centro (como en tu sketch)
+          static const gpio_num_t PIN_IR = GPIO_NUM_34;     // FC-51: nivel bajo = hay algo adelante
+          static const gpio_num_t PIN_DHT = GPIO_NUM_23;    // DHT11 / KY-015
+          static const int SERVO_AMPL_US = 320;             // cuanto se mueve a cada lado del centro (como en tu sketch)
 
+          static float c100(float v) {
+              return v < 0 ? 0 : (v > 100 ? 100 : v);
+          }
+
+          // ---------- servo ----------
           void OledDisplay::ServoPulso(int us) {
               uint32_t duty = us <= 0 ? 0 : (uint32_t)(((uint64_t)us * 16384) / 20000);
               ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_5, duty);
               ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_5);
-          }
-
-          void OledDisplay::InitHardware() {
-              gpio_config_t io = {};
-              io.pin_bit_mask = (1ULL << PIN_LED_R) | (1ULL << PIN_LED_Y) | (1ULL << PIN_LED_G);
-              io.mode = GPIO_MODE_OUTPUT;
-              gpio_config(&io);
-              gpio_set_level(PIN_LED_R, 0);
-              gpio_set_level(PIN_LED_Y, 0);
-              gpio_set_level(PIN_LED_G, 0);
-
-              ledc_timer_config_t tc = {};
-              tc.speed_mode = LEDC_LOW_SPEED_MODE;
-              tc.duty_resolution = LEDC_TIMER_14_BIT;
-              tc.timer_num = LEDC_TIMER_3;
-              tc.freq_hz = 50;
-              tc.clk_cfg = LEDC_AUTO_CLK;
-              ledc_timer_config(&tc);
-              ledc_channel_config_t cc = {};
-              cc.gpio_num = PIN_SERVO;
-              cc.speed_mode = LEDC_LOW_SPEED_MODE;
-              cc.channel = LEDC_CHANNEL_5;
-              cc.timer_sel = LEDC_TIMER_3;
-              cc.duty = 0;
-              cc.hpoint = 0;
-              ledc_channel_config(&cc);
-
-              esp_timer_create_args_t ta = {};
-              ta.callback = [](void* arg) { static_cast<OledDisplay*>(arg)->TickServo(); };
-              ta.arg = this;
-              ta.name = "servo_mascota";
-              esp_timer_handle_t th = nullptr;
-              if (esp_timer_create(&ta, &th) == ESP_OK) {
-                  esp_timer_start_periodic(th, 30000);
-              }
-          }
-
-          // estado: 0 reposo, 1 escuchando (verde), 2 hablando (amarillo, o rojo si esta enojada), 3 aviso (rojo)
-          void OledDisplay::LucesEstado(int estado) {
-              int r = 0, y = 0, g = 0;
-              if (luces_on_) {
-                  if (estado == 1) {
-                      g = 1;
-                  } else if (estado == 2) {
-                      if (ojo_mood_ == 3) { r = 1; } else { y = 1; }
-                  } else if (estado == 3) {
-                      r = 1;
-                  }
-              }
-              gpio_set_level(PIN_LED_R, r);
-              gpio_set_level(PIN_LED_Y, y);
-              gpio_set_level(PIN_LED_G, g);
           }
 
           // 1 feliz: va y viene | 2 pensando: se inclina | 3 enojada: tiembla | 4 triste: baja lento | 5 sorprendida: salta
@@ -414,6 +409,367 @@ jobs:
               servo_activo_ = true;
           }
 
+          // ---------- infrarrojo (se mira cada 30 ms) ----------
+          // evento: 4 = aparecio algo adelante, 1 = saludo (mano rapida), 2 = caricia (mano quieta), 3 = mano 3 segundos (comida)
+          void OledDisplay::TickIR() {
+              if (!ir_on_) {
+                  ir_pres_ = false;
+                  return;
+              }
+              bool v = gpio_get_level(PIN_IR) == 0;
+              int64_t ahora = esp_timer_get_time() / 1000;
+              if (v && !ir_pres_) {
+                  ir_pres_ = true;
+                  ir_largo_ = false;
+                  ir_comio_ = false;
+                  ir_ini_ = ahora;
+                  ir_evento_ = 4;
+                  return;
+              }
+              if (!v && ir_pres_) {
+                  ir_pres_ = false;
+                  int64_t dur = ahora - ir_ini_;
+                  if (!ir_largo_ && dur >= 60 && dur < 1200) {
+                      ir_evento_ = 1;
+                  }
+                  return;
+              }
+              if (v && ir_pres_) {
+                  int64_t dur = ahora - ir_ini_;
+                  if (dur > 20000) {
+                      return;   // tapado o con sol directo: se ignora
+                  }
+                  if (dur > 3000 && !ir_comio_) {
+                      ir_comio_ = true;
+                      ir_evento_ = 3;
+                  } else if (dur > 1200 && (!ir_largo_ || ahora - ir_car_ > 2500)) {
+                      ir_largo_ = true;
+                      ir_car_ = ahora;
+                      ir_evento_ = 2;
+                  }
+              }
+          }
+
+          // ---------- temperatura y humedad (DHT11 sin libreria, como en tu sketch) ----------
+          static bool dht_leer(float& t, int& h) {
+              static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+              uint8_t b[5] = {0, 0, 0, 0, 0};
+              auto espera = [](int nivel) -> int {
+                  int64_t t0 = esp_timer_get_time();
+                  while (gpio_get_level(PIN_DHT) == nivel) {
+                      if (esp_timer_get_time() - t0 > 120) {
+                          return -1;
+                      }
+                  }
+                  return (int)(esp_timer_get_time() - t0);
+              };
+              gpio_set_direction(PIN_DHT, GPIO_MODE_OUTPUT);
+              gpio_set_level(PIN_DHT, 0);
+              vTaskDelay(pdMS_TO_TICKS(20));
+              bool ok = true;
+              portENTER_CRITICAL(&mux);
+              gpio_set_direction(PIN_DHT, GPIO_MODE_INPUT);
+              gpio_set_pull_mode(PIN_DHT, GPIO_PULLUP_ONLY);
+              esp_rom_delay_us(10);
+              if (espera(1) < 0 || espera(0) < 0 || espera(1) < 0) {
+                  ok = false;
+              }
+              for (int i = 0; i < 40 && ok; i++) {
+                  int bajo = espera(0);
+                  int alto = espera(1);
+                  if (bajo < 0 || alto < 0) {
+                      ok = false;
+                  } else if (alto > 45) {
+                      b[i / 8] |= (uint8_t)(0x80 >> (i % 8));
+                  }
+              }
+              portEXIT_CRITICAL(&mux);
+              if (!ok || (uint8_t)(b[0] + b[1] + b[2] + b[3]) != b[4]) {
+                  return false;
+              }
+              h = b[0];
+              t = b[2] + (b[3] & 0x7F) * 0.1f;
+              if (b[3] & 0x80) {
+                  t = -t;
+              }
+              return h > 0 && h <= 100;
+          }
+
+          void OledDisplay::TaskDht() {
+              vTaskDelay(pdMS_TO_TICKS(8000));
+              int64_t ult_bien = 0;
+              for (;;) {
+                  float t = 0;
+                  int h = 0;
+                  int64_t ahora = esp_timer_get_time() / 1000;
+                  if (dht_leer(t, h)) {
+                      if (amb_hant_ >= 0 && h - amb_hant_ >= 8) {
+                          soplido_ = true;   // subio la humedad de golpe: le soplaron
+                      }
+                      amb_hant_ = h;
+                      amb_t_ = t;
+                      amb_h_ = h;
+                      amb_ok_ = true;
+                      ult_bien = ahora;
+                  } else if (ahora - ult_bien > 60000) {
+                      amb_ok_ = false;
+                      amb_hant_ = -1;
+                  }
+                  vTaskDelay(pdMS_TO_TICKS(5000));
+              }
+          }
+
+          void OledDisplay::InitHardware() {
+              gpio_config_t io = {};
+              io.pin_bit_mask = (1ULL << PIN_LED_R) | (1ULL << PIN_LED_Y) | (1ULL << PIN_LED_G);
+              io.mode = GPIO_MODE_OUTPUT;
+              gpio_config(&io);
+              gpio_set_level(PIN_LED_R, 0);
+              gpio_set_level(PIN_LED_Y, 0);
+              gpio_set_level(PIN_LED_G, 0);
+
+              gpio_config_t ir = {};
+              ir.pin_bit_mask = (1ULL << PIN_IR);
+              ir.mode = GPIO_MODE_INPUT;
+              gpio_config(&ir);
+
+              ledc_timer_config_t tc = {};
+              tc.speed_mode = LEDC_LOW_SPEED_MODE;
+              tc.duty_resolution = LEDC_TIMER_14_BIT;
+              tc.timer_num = LEDC_TIMER_3;
+              tc.freq_hz = 50;
+              tc.clk_cfg = LEDC_AUTO_CLK;
+              ledc_timer_config(&tc);
+              ledc_channel_config_t cc = {};
+              cc.gpio_num = PIN_SERVO;
+              cc.speed_mode = LEDC_LOW_SPEED_MODE;
+              cc.channel = LEDC_CHANNEL_5;
+              cc.timer_sel = LEDC_TIMER_3;
+              cc.duty = 0;
+              cc.hpoint = 0;
+              ledc_channel_config(&cc);
+
+              esp_timer_create_args_t ta = {};
+              ta.callback = [](void* arg) {
+                  auto* d = static_cast<OledDisplay*>(arg);
+                  d->TickServo();
+                  d->TickIR();
+              };
+              ta.arg = this;
+              ta.name = "mascota_30ms";
+              esp_timer_handle_t th = nullptr;
+              if (esp_timer_create(&ta, &th) == ESP_OK) {
+                  esp_timer_start_periodic(th, 30000);
+              }
+              xTaskCreate([](void* arg) { static_cast<OledDisplay*>(arg)->TaskDht(); }, "dht_mascota", 3072, this, 2, nullptr);
+          }
+
+          // ---------- luces: 0 reposo, 1 escuchando (verde), 2 hablando (amarillo, o rojo si esta enojada), 3 aviso (rojo) ----------
+          void OledDisplay::LucesEstado(int estado) {
+              int r = 0, y = 0, g = 0;
+              if (luces_on_) {
+                  if (estado == 1) {
+                      g = 1;
+                  } else if (estado == 2) {
+                      if (ojo_mood_ == 3) { r = 1; } else { y = 1; }
+                  } else if (estado == 3) {
+                      r = 1;
+                  } else if (vida_on_ && !dormida_ && comida_ < 25 && ((ojo_tick_ / 10) % 2) == 0) {
+                      y = 1;   // con hambre: amarillo titilando
+                  }
+              }
+              gpio_set_level(PIN_LED_R, r);
+              gpio_set_level(PIN_LED_Y, y);
+              gpio_set_level(PIN_LED_G, g);
+          }
+
+          // ---------- vida propia ----------
+          void OledDisplay::Interaccion() {
+              ult_inter_ = ojo_tick_;
+              if (dormida_) {
+                  dormida_ = false;
+                  Reaccion(4, 20);   // se despierta con cara de dormida
+              }
+          }
+
+          void OledDisplay::Reaccion(int mood, int ticks) {
+              vida_mood_ = mood;
+              vida_ticks_ = ticks;
+              ActualizarOjos();
+          }
+
+          void OledDisplay::MostrarTexto(const char* texto, int ticks) {
+              if (ip_label_ == nullptr || ip_box_ == nullptr) {
+                  return;
+              }
+              lv_label_set_text(ip_label_, texto);
+              lv_obj_center(ip_label_);
+              lv_obj_remove_flag(ip_box_, LV_OBJ_FLAG_HIDDEN);
+              ojo_ip_ticks_ = ticks;
+          }
+
+          // cara que se muestra: la de la reaccion, si no la que manda la IA, si no la que sale de como se siente
+          int OledDisplay::MoodEfectivo() {
+              if (vida_ticks_ > 0 && vida_mood_ >= 0) {
+                  return vida_mood_;
+              }
+              if (ojo_mood_ != 0) {
+                  return ojo_mood_;
+              }
+              if (vida_on_) {
+                  if (energia_ < 25) {
+                      return 4;   // cansada
+                  }
+                  if (comida_ < 25) {
+                      return 2;   // con hambre: triste
+                  }
+              }
+              return 0;
+          }
+
+          void OledDisplay::TickVida(int est) {
+              if (vida_ticks_ > 0) {
+                  vida_ticks_--;
+                  if (vida_ticks_ == 0) {
+                      ActualizarOjos();
+                  }
+              }
+              if (mira_ticks_ > 0) {
+                  mira_ticks_--;
+                  if (mira_ticks_ == 0) {
+                      ojo_mx_ = 0;
+                      ojo_my_ = 0;
+                      ActualizarOjos();
+                  }
+              }
+
+              // gestos con la mano
+              int ev = ir_evento_;
+              ir_evento_ = 0;
+              if (ev != 0) {
+                  Interaccion();
+                  if (ev == 4) {
+                      ojo_mx_ = 0;
+                      ojo_my_ = 0;
+                      mira_ticks_ = 25;   // te mira
+                      ActualizarOjos();
+                  } else {
+                      bool come = (ev == 3 && comida_ < 60);
+                      if (ev == 3 && !come) {
+                          ev = 2;
+                      }
+                      Reaccion(1, ev == 1 ? 20 : 35);
+                      if (servo_patron_ == 0) {
+                          ServoGesto(1);
+                      }
+                      if (come) {
+                          comida_ = c100(comida_ + 30);
+                          animo_ = c100(animo_ + 4);
+                      } else if (ev == 1) {
+                          atencion_ = c100(atencion_ + 3);
+                          animo_ = c100(animo_ + 1);
+                      } else {
+                          animo_ = c100(animo_ + 5);
+                          atencion_ = c100(atencion_ + 3);
+                      }
+                  }
+              }
+              if (soplido_) {
+                  soplido_ = false;
+                  Interaccion();
+                  Reaccion(5, 25);
+                  ServoGesto(5);
+                  animo_ = c100(animo_ + 3);
+              }
+              if (est != 0) {
+                  Interaccion();   // charlando con la IA
+              }
+              if (!vida_on_) {
+                  return;
+              }
+
+              // cada minuto: se cansa, le da hambre, se aburre
+              if (ojo_tick_ % 600 == 0) {
+                  bool charlando = (ojo_tick_ - ult_inter_) < 600;
+                  if (dormida_) {
+                      energia_ = c100(energia_ + 3);
+                      comida_ = c100(comida_ - 0.4f);
+                      if (energia_ >= 95) {
+                          dormida_ = false;
+                          ult_inter_ = ojo_tick_;   // al despertar cuenta como actividad
+                          Reaccion(4, 20);
+                      }
+                  } else {
+                      energia_ = c100(energia_ - 0.7f);
+                      comida_ = c100(comida_ - 0.6f);
+                      if (charlando) {
+                          atencion_ = c100(atencion_ + 3);
+                          animo_ = c100(animo_ + 1);
+                      } else {
+                          atencion_ = c100(atencion_ - 1.2f);
+                      }
+                      if (comida_ < 25) {
+                          animo_ = c100(animo_ - 1.0f);
+                      } else {
+                          animo_ = c100(animo_ + (animo_ > 60 ? -0.3f : 0.3f));
+                      }
+                  }
+                  ActualizarOjos();
+              }
+              // se duerme si esta cansada y nadie le habla ni la toca por 10 minutos (o tras 30 minutos sin nadie)
+              int ocio = ojo_tick_ - ult_inter_;
+              if (!dormida_ && est == 0 && ((ocio > 6000 && energia_ < 70) || ocio > 18000)) {
+                  dormida_ = true;
+                  ActualizarOjos();
+              }
+              if (dormida_) {
+                  return;
+              }
+
+              // en reposo hace cosas sola
+              bool libre = est == 0 && vida_ticks_ == 0 && ojo_mood_ == 0 && mira_ticks_ == 0;
+              if (libre && ojo_tick_ >= azar_prox_) {
+                  azar_prox_ = ojo_tick_ + 120 + rand() % 230;
+                  int r = rand() % 10;
+                  if (r < 6) {
+                      ojo_mx_ = (rand() % 25) - 12;
+                      ojo_my_ = (rand() % 9) - 4;
+                      mira_ticks_ = 12 + rand() % 14;   // mira para algun lado
+                      ActualizarOjos();
+                  } else if (r < 8) {
+                      Reaccion(1, 25);
+                      if (rand() % 3 == 0) {
+                          ServoGesto(1);
+                      }
+                  } else if (r < 9) {
+                      Reaccion(6, 30);   // pensativa
+                  } else {
+                      Reaccion(energia_ < 45 ? 4 : 1, 30);   // bosteza o sonrie
+                  }
+              }
+              if (libre && comida_ < 25 && ojo_tick_ >= hambre_prox_) {
+                  hambre_prox_ = ojo_tick_ + 600 + rand() % 400;
+                  Reaccion(2, 40);
+                  ServoGesto(2);   // pide comida
+              }
+              if (libre && amb_ok_ && ojo_tick_ >= clima_prox_) {
+                  clima_prox_ = ojo_tick_ + 3000;
+                  if (amb_t_ >= 29) {
+                      Reaccion(4, 40);   // calor
+                  } else if (amb_t_ <= 15) {
+                      Reaccion(2, 40);
+                      ServoGesto(3);     // frio: tiembla
+                  }
+              }
+              if (libre && amb_ok_ && ojo_tick_ >= texto_prox_ && (ojo_tick_ - ult_inter_) > 1200) {
+                  texto_prox_ = ojo_tick_ + 1800;
+                  char b[48];
+                  snprintf(b, sizeof(b), "%.1f C\nHum %d%%", amb_t_, amb_h_);
+                  MostrarTexto(b, 40);   // de vez en cuando muestra la temperatura
+              }
+          }
+
+          // ---------- ojos ----------
           void OledDisplay::PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h,
                                      int top, int bot, int dy, int rad) {
               int x = cx - w / 2;
@@ -453,16 +809,19 @@ jobs:
                   {31, 41, 5, 0, 0, 0, 0},      // 7 guino
                   {34, 41, 41, 20, 0, 0, 7},    // 8 canchera
               };
-              int m = ojo_mood_;
+              int m = MoodEfectivo();
               if (m < 0 || m > 8) {
                   m = 0;
               }
               int w = T[m][0], hl = T[m][1], hr = T[m][2], top = T[m][3], bot = T[m][4], dy = T[m][5], rad = T[m][6];
-              if (ojo_blink_ > 0) {
+              if (ojo_blink_ > 0 || dormida_) {
                   hl = 5;
                   hr = 5;
                   top = 0;
                   bot = 0;
+                  if (dormida_) {
+                      dy = 4;
+                  }
               }
               int wl = w, wr = w;
               switch (ojo_estilo_) {
@@ -489,15 +848,17 @@ jobs:
                   default:
                       break;
               }
+              int mx = dormida_ ? 0 : ojo_mx_;
+              int my = dormida_ ? 0 : ojo_my_;
               if (ojo_estilo_ == 5) {
-                  PonerOjo(eye_l_, lid_l_t_, lid_l_b_, width_ / 2, wl, hl, top, bot, dy, rad);
+                  PonerOjo(eye_l_, lid_l_t_, lid_l_b_, width_ / 2 + mx, wl, hl, top, bot, dy + my, rad);
                   lv_obj_add_flag(eye_r_, LV_OBJ_FLAG_HIDDEN);
                   lv_obj_add_flag(lid_r_t_, LV_OBJ_FLAG_HIDDEN);
                   lv_obj_add_flag(lid_r_b_, LV_OBJ_FLAG_HIDDEN);
               } else {
                   lv_obj_remove_flag(eye_r_, LV_OBJ_FLAG_HIDDEN);
-                  PonerOjo(eye_l_, lid_l_t_, lid_l_b_, width_ / 2 - 24, wl, hl, top, bot, dy, rad);
-                  PonerOjo(eye_r_, lid_r_t_, lid_r_b_, width_ / 2 + 24, wr, hr, top, bot, dy, rad);
+                  PonerOjo(eye_l_, lid_l_t_, lid_l_b_, width_ / 2 - 24 + mx, wl, hl, top, bot, dy + my, rad);
+                  PonerOjo(eye_r_, lid_r_t_, lid_r_b_, width_ / 2 + 24 + mx, wr, hr, top, bot, dy + my, rad);
               }
           }
 
@@ -507,6 +868,8 @@ jobs:
                   nvs_set_u8(h, "estilo", (uint8_t)ojo_estilo_);
                   nvs_set_u8(h, "servo", servo_on_ ? 1 : 0);
                   nvs_set_u8(h, "luces", luces_on_ ? 1 : 0);
+                  nvs_set_u8(h, "ir", ir_on_ ? 1 : 0);
+                  nvs_set_u8(h, "vida", vida_on_ ? 1 : 0);
                   nvs_commit(h);
                   nvs_close(h);
               }
@@ -519,11 +882,15 @@ jobs:
                   if (nvs_get_u8(nh, "estilo", &v) == ESP_OK && v <= 5) {
                       ojo_estilo_ = v;
                   }
-                  uint8_t sv = 1, lu = 1;
+                  uint8_t sv = 1, lu = 1, ir = 1, vi = 1;
                   nvs_get_u8(nh, "servo", &sv);
                   nvs_get_u8(nh, "luces", &lu);
+                  nvs_get_u8(nh, "ir", &ir);
+                  nvs_get_u8(nh, "vida", &vi);
                   servo_on_ = sv != 0;
                   luces_on_ = lu != 0;
+                  ir_on_ = ir != 0;
+                  vida_on_ = vi != 0;
                   nvs_close(nh);
               }
 
@@ -557,7 +924,7 @@ jobs:
               lid_l_b_ = crear(cara_, false);
               lid_r_b_ = crear(cara_, false);
 
-              // Cartel con la direccion de la pagina de configuracion (se muestra unos segundos)
+              // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
               ip_box_ = crear(cara_, false);
               lv_obj_set_size(ip_box_, width_, height_);
               lv_obj_set_pos(ip_box_, 0, 0);
@@ -600,9 +967,26 @@ jobs:
                       h += "<button id=b" + std::to_string(i) + (i == d->ojo_estilo_ ? " class=on" : "") +
                            " onclick='s(" + std::to_string(i) + ")'>" + NOMBRES_ESTILO[i] + "</button>";
                   }
-                  h += std::string("<h2 style='margin-top:22px'>Extras</h2><button id=t0 onclick='t(0)'>Servo: ") + (d->servo_on_ ? "ON" : "OFF") +
-                       "</button><button id=t1 onclick='t(1)'>Luces: " + (d->luces_on_ ? "ON" : "OFF") + "</button>";
-                  h += R"HTML(<script>function t(k){fetch('/t?k='+k).then(function(r){return r.text();}).then(function(x){document.getElementById('t'+k).innerText=(k?'Luces: ':'Servo: ')+x;});}function s(n){fetch('/s?v='+n).then(function(){for(var i=0;i<6;i++)document.getElementById('b'+i).className=(i==n)?'on':'';});}</script></body></html>)HTML";
+                  char b[220];
+                  h += "<h2 style='margin-top:22px'>Estado</h2><p style='font-size:18px;line-height:1.7'>";
+                  if (d->amb_ok_) {
+                      snprintf(b, sizeof(b), "Temperatura %.1f C &nbsp; Humedad %d%%", d->amb_t_, d->amb_h_);
+                      h += b;
+                  } else {
+                      h += "Sin temperatura";
+                  }
+                  snprintf(b, sizeof(b), "<br>Comida %d%%<br>Energia %d%%<br>Animo %d%%<br>Atencion %d%%%s</p>",
+                           (int)d->comida_, (int)d->energia_, (int)d->animo_, (int)d->atencion_,
+                           d->dormida_ ? "<br>Durmiendo" : "");
+                  h += b;
+                  static const char* const NT[4] = {"Servo", "Luces", "Infrarrojo", "Vida propia"};
+                  bool* f[4] = {&d->servo_on_, &d->luces_on_, &d->ir_on_, &d->vida_on_};
+                  h += "<h2 style='margin-top:22px'>Extras</h2>";
+                  for (int i = 0; i < 4; i++) {
+                      h += "<button id=t" + std::to_string(i) + " onclick='t(" + std::to_string(i) + ")'>" + NT[i] + ": " +
+                           (*f[i] ? "ON" : "OFF") + "</button>";
+                  }
+                  h += R"HTML(<script>var N=['Servo','Luces','Infrarrojo','Vida propia'];function t(k){fetch('/t?k='+k).then(function(r){return r.text();}).then(function(x){document.getElementById('t'+k).innerText=N[k]+': '+x;});}function s(n){fetch('/s?v='+n).then(function(){for(var i=0;i<6;i++)document.getElementById('b'+i).className=(i==n)?'on':'';});}</script></body></html>)HTML";
                   httpd_resp_set_type(r, "text/html; charset=utf-8");
                   return httpd_resp_send(r, h.c_str(), h.length());
               };
@@ -622,22 +1006,20 @@ jobs:
                   }
                   return httpd_resp_send(r, "ok", 2);
               };
-
               auto alternar = [](httpd_req_t* r) -> esp_err_t {
                   auto* d = static_cast<OledDisplay*>(r->user_ctx);
                   char q[32] = {0};
                   char v[8] = {0};
                   bool on = false;
+                  bool* f[4] = {&d->servo_on_, &d->luces_on_, &d->ir_on_, &d->vida_on_};
                   if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
                       httpd_query_key_value(q, "k", v, sizeof(v)) == ESP_OK) {
-                      if (atoi(v) == 0) {
-                          d->servo_on_ = !d->servo_on_;
-                          on = d->servo_on_;
-                      } else {
-                          d->luces_on_ = !d->luces_on_;
-                          on = d->luces_on_;
+                      int k = atoi(v);
+                      if (k >= 0 && k < 4) {
+                          *f[k] = !*f[k];
+                          on = *f[k];
+                          d->GuardarEstilo();
                       }
-                      d->GuardarEstilo();
                   }
                   const char* txt = on ? "ON" : "OFF";
                   return httpd_resp_send(r, txt, strlen(txt));
@@ -663,18 +1045,17 @@ jobs:
               httpd_register_uri_handler(srv, &u3);
               servidor_ = srv;
 
-              lv_label_set_text_fmt(ip_label_, "Configurar ojos:\n" IPSTR, IP2STR(&ip.ip));
-              lv_obj_center(ip_label_);
-              lv_obj_remove_flag(ip_box_, LV_OBJ_FLAG_HIDDEN);
-              ojo_ip_ticks_ = 250;
+              char txt[48];
+              snprintf(txt, sizeof(txt), "Configurar:\n" IPSTR, IP2STR(&ip.ip));
+              MostrarTexto(txt, 250);
           }
 
           void OledDisplay::TickOjos() {
+              int est = 0;
               // En modo configuracion (o con error) se muestra la pantalla normal para poder leer las instrucciones
               if (status_label_ != nullptr && cara_ != nullptr) {
                   const char* st = lv_label_get_text(status_label_);
                   bool cfg = st != nullptr && (strstr(st, "onfigura") != nullptr || strstr(st, "rror") != nullptr);
-                  int est = 0;
                   if (st != nullptr) {
                       if (strstr(st, "scuch") != nullptr || strstr(st, "istening") != nullptr) {
                           est = 1;
@@ -684,7 +1065,6 @@ jobs:
                           est = 3;
                       }
                   }
-                  LucesEstado(est);
                   if (cfg != ojo_oculto_) {
                       ojo_oculto_ = cfg;
                       if (cfg) {
@@ -695,6 +1075,7 @@ jobs:
                   }
               }
               ojo_tick_++;
+              LucesEstado(est);
               if (servidor_ == nullptr && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
                   IniciarServidor();
               }
@@ -704,6 +1085,7 @@ jobs:
                       lv_obj_add_flag(ip_box_, LV_OBJ_FLAG_HIDDEN);
                   }
               }
+              TickVida(est);
               if (ojo_blink_ > 0) {
                   ojo_blink_--;
                   ActualizarOjos();
@@ -743,6 +1125,7 @@ jobs:
                   ServoGesto(m);
               }
               ojo_mood_ = m;
+              vida_ticks_ = 0;   // lo que dice la IA manda sobre las reacciones propias
               ActualizarOjos();
           }
           '''
@@ -754,16 +1137,16 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO
           open(p, 'w', encoding='utf-8').write(s)
 
-          # componentes necesarios para el servidor web y la memoria
+          # componentes necesarios
           p = 'main/CMakeLists.txt'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, 'esp_driver_dac\n', 'esp_driver_dac\n                        esp_http_server\n                        nvs_flash\n                        esp_netif\n                        esp_driver_gpio\n                        esp_timer\n')
+          s = cambiar(s, 'esp_driver_dac\n', 'esp_driver_dac\n                        esp_http_server\n                        nvs_flash\n                        esp_netif\n                        esp_driver_gpio\n                        esp_timer\n                        esp_rom\n                        freertos\n')
           open(p, 'w', encoding='utf-8').write(s)
           print('Ojos de la mascota: parche aplicado')
           EOF
@@ -781,4 +1164,3 @@ jobs:
           name: firmware-mascota
           path: xiaozhi/build/merged-binary.bin
           if-no-files-found: error
-
