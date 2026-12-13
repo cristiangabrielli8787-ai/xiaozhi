@@ -1,0 +1,15 @@
+name: Diag estado
+on:
+  push:
+    branches: [diag-estado]
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Leer device_state
+        run: |
+          git init -q x && cd x
+          git fetch -q --depth 1 https://github.com/78/xiaozhi-esp32 7d85406504b4e788b5b663a2312445adb111772a
+          git checkout -q FETCH_HEAD
+          echo "=== device_state.h"; cat main/device_state.h
+          echo "=== uso en application.h"; grep -n "kDeviceState" main/application.h | head -20
