@@ -589,6 +589,7 @@ jobs:
           <div class=row><span class=l>&#9889; Energia</span><div class=bar><div id=b2 style='background:#35b8ff'></div></div><em id=v2>-</em></div>
           <div class=row><span class=l>&#128064; Atencion</span><div class=bar><div id=b3 style='background:#3de0a0'></div></div><em id=v3>-</em></div></div>
           <div class=st><h4>&#127777;&#65039; Ambiente</h4><div class=inf style='font-size:20px'>Temperatura: <b id=tp>-</b><br>Humedad: <b id=hu>-</b></div></div>
+          <div class=st><h4>&#128295; Diagnostico</h4><div class=inf style='font-size:16px'>Sensor de mano: <b id=dir>-</b><br>Sensor de temperatura: <b id=dde>-</b><br>Estado de la IA: <b id=dia>-</b></div></div>
           </div>
           <div class=pn id=p2><h3>&#128064; Ojos</h3><div id=lst></div><button type=button class=bk onclick="go('')">&#11013; Volver al inicio</button></div>
           <div class=pn id=p5><h3>&#9200; Reloj, alarma y horarios</h3>
@@ -653,7 +654,7 @@ jobs:
           for(var k=0;k<5;k++){var on=v[7+k]=='1';g('tg'+k).innerText=on?'ON':'OFF';if(k==4)g('m4').className='op'+(on?' on':'');var mb=g('m'+k);if(mb&&k<4){mb.className=mb.className.replace(' off','')+(on?'':' off');}}
           for(var i=0;i<3;i++){g('h'+i).className='op'+(i==parseInt(v[12])?' on':'');}
           g('tg5').innerText=(v[15]=='1'?'ON':'OFF');g('m5').className='op'+(v[15]=='1'?' on':'');
-          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
+          g('tp').innerText=(v[13]=='x'?'sin sensor':v[13]+' °C');g('dir').innerText=(v[17]=='1'?'detecta algo':'libre');var DE=['ok','sin respuesta (cable o pin)','falla leyendo','suma mala','humedad rara'];g('dde').innerText=DE[parseInt(v[16])]||v[16];var DS=['arrancando','reposo','escuchando','hablando','conectando'];g('dia').innerText=DS[parseInt(v[18])]||v[18];g('hu').innerText=(v[14]=='x'?'sin sensor':v[14]+' %');});}
           var CK=['ron','tz','alon','alm','ald','alme','alh','hon','hd','hh','r0m','r0t','r1m','r1t','r2m','r2t','r3m','r3t','dif','otam','osep','opar'],CV={};
           function tx(k,v){v=v.normalize('NFD').replace(/[^A-Za-z0-9 !?.,]/g,'');fetch('/n?k='+k+'&v='+encodeURIComponent(v)).then(ln);}
           function ln(){fetch('/n').then(function(r){return r.text();}).then(function(x){var v=x.split('|'),k=['n','f0','f1'];for(var i=0;i<3;i++){var el=g('t_'+k[i]);if(el&&document.activeElement!=el)el.value=v[i]||'';}});}
@@ -820,6 +821,8 @@ jobs:
           }
 
           // ---------- temperatura y humedad (DHT11 sin libreria, como en tu sketch) ----------
+          static volatile int g_dht_err = 0;   // 0 ok, 1 sin respuesta, 2 fallo leyendo bits, 3 suma mala, 4 humedad rara
+
           static bool dht_leer(float& t, int& h) {
               static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
               uint8_t b[5] = {0, 0, 0, 0, 0};
@@ -832,6 +835,7 @@ jobs:
                   }
                   return (int)(esp_timer_get_time() - t0);
               };
+              gpio_reset_pin(PIN_DHT);
               gpio_set_direction(PIN_DHT, GPIO_MODE_OUTPUT);
               gpio_set_level(PIN_DHT, 0);
               vTaskDelay(pdMS_TO_TICKS(20));
@@ -842,18 +846,24 @@ jobs:
               esp_rom_delay_us(10);
               if (espera(1) < 0 || espera(0) < 0 || espera(1) < 0) {
                   ok = false;
+                  g_dht_err = 1;
               }
               for (int i = 0; i < 40 && ok; i++) {
                   int bajo = espera(0);
                   int alto = espera(1);
                   if (bajo < 0 || alto < 0) {
                       ok = false;
+                      g_dht_err = 2;
                   } else if (alto > 45) {
                       b[i / 8] |= (uint8_t)(0x80 >> (i % 8));
                   }
               }
               portEXIT_CRITICAL(&mux);
-              if (!ok || (uint8_t)(b[0] + b[1] + b[2] + b[3]) != b[4]) {
+              if (!ok) {
+                  return false;
+              }
+              if ((uint8_t)(b[0] + b[1] + b[2] + b[3]) != b[4]) {
+                  g_dht_err = 3;
                   return false;
               }
               h = b[0];
@@ -861,7 +871,12 @@ jobs:
               if (b[3] & 0x80) {
                   t = -t;
               }
-              return h > 0 && h <= 100;
+              if (h <= 0 || h > 100) {
+                  g_dht_err = 4;
+                  return false;
+              }
+              g_dht_err = 0;
+              return true;
           }
 
           void OledDisplay::TaskDht() {
@@ -871,7 +886,14 @@ jobs:
                   float t = 0;
                   int h = 0;
                   int64_t ahora = esp_timer_get_time() / 1000;
-                  if (dht_leer(t, h)) {
+                  bool leido = false;
+                  for (int i = 0; i < 3 && !leido; i++) {
+                      leido = dht_leer(t, h);
+                      if (!leido) {
+                          vTaskDelay(pdMS_TO_TICKS(300));
+                      }
+                  }
+                  if (leido) {
                       if (amb_hant_ >= 0 && h - amb_hant_ >= 8) {
                           soplido_ = true;   // subio la humedad de golpe: le soplaron
                       }
@@ -3604,11 +3626,12 @@ jobs:
                       snprintf(hh, sizeof(hh), "%d", d->amb_h_);
                   }
                   char b[220];
-                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d",
+                  snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d",
                            (int)d->comida_, (int)d->animo_, (int)d->energia_, (int)d->atencion_,
                            d->MoodEfectivo(), d->dormida_ ? 1 : 0, d->ojo_estilo_,
                            d->servo_on_ ? 1 : 0, d->luces_on_ ? 1 : 0, d->ir_on_ ? 1 : 0, d->vida_on_ ? 1 : 0,
-                           d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh, d->escucha_on_ ? 1 : 0);
+                           d->voz_on_ ? 1 : 0, d->habla_modo_, tt, hh, d->escucha_on_ ? 1 : 0,
+                           (int)g_dht_err, gpio_get_level(PIN_IR) == 0 ? 1 : 0, (int)Application::GetInstance().GetDeviceState());
                   httpd_resp_set_type(r, "text/plain");
                   return httpd_resp_send(r, b, HTTPD_RESP_USE_STRLEN);
               };
