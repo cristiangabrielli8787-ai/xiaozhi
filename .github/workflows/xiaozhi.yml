@@ -167,6 +167,11 @@ jobs:
           };
           EOF
 
+          cat > main/mascota_estado.h <<'EOF'
+          #pragma once
+          struct MascotaEstado { volatile bool bloqueo = false; volatile bool abrir = false; };
+          inline MascotaEstado g_mascota;
+          EOF
           python3 - <<'EOF'
           import re
           p = 'main/boards/bread-compact-esp32/esp32_bread_board.cc'
@@ -176,12 +181,13 @@ jobs:
               assert viejo in texto, 'No encontrado: ' + viejo
               return texto.replace(viejo, nuevo)
 
-          s = cambiar(s, '#include "codecs/no_audio_codec.h"', '#include "mascota_audio_codec.h"')
+          s = cambiar(s, '#include "codecs/no_audio_codec.h"', '#include "mascota_audio_codec.h"\n#include "mascota_estado.h"')
           s = cambiar(s, '#include "lamp_controller.h"\n', '')
           s = cambiar(s, '    Button touch_button_;\n    Button asr_button_;\n', '    Button a_button_;\n    Button b_button_;\n')
 
           botones = '''    void InitializeButtons() {
                   auto conversar = [this]() {
+                      if (g_mascota.bloqueo) return;
                       auto& app = Application::GetInstance();
                       if (app.GetDeviceState() == kDeviceStateStarting) {
                           EnterWifiConfigMode();
@@ -190,10 +196,10 @@ jobs:
                       app.ToggleChatState();
                   };
                   boot_button_.OnClick(conversar);
-                  a_button_.OnClick(conversar);
-                  a_button_.OnLongPress([this]() { EnterWifiConfigMode(); });
-                  b_button_.OnPressDown([]() { Application::GetInstance().StartListening(); });
-                  b_button_.OnPressUp([]() { Application::GetInstance().StopListening(); });
+                  a_button_.OnClick([]() { if (!g_mascota.bloqueo) { g_mascota.abrir = true; } });
+                  a_button_.OnLongPress([this]() { if (!g_mascota.bloqueo) { EnterWifiConfigMode(); } });
+                  b_button_.OnPressDown([]() { if (!g_mascota.bloqueo) { Application::GetInstance().StartListening(); } });
+                  b_button_.OnPressUp([]() { if (!g_mascota.bloqueo) { Application::GetInstance().StopListening(); } });
               }
 
           '''
@@ -332,6 +338,92 @@ jobs:
               int texto_prox_ = 1800;
               int hambre_prox_ = 600;
 
+              // menu en pantalla, juegos y mate
+              lv_obj_t* menu_box_ = nullptr;
+              lv_obj_t* menu_fila_[4] = {};
+              lv_obj_t* menu_txt_[4] = {};
+              lv_obj_t* jbox_ = nullptr;
+              lv_obj_t* jt1_ = nullptr;
+              lv_obj_t* jt2_ = nullptr;
+              lv_obj_t* jp_[26] = {};
+              int modo_ = 0;          // 0 nada, 1 menu, 2 reflejos, 3 simon, 4 dino, 5 mate
+              int menu_id_ = 0;
+              int menu_sel_ = 0;
+              int64_t menu_t_ = 0;
+              bool pA_ = false;
+              bool pB_ = false;
+              bool a_largo_ = false;
+              bool pend_desb_ = false;
+              int64_t tA_ = 0;
+              int64_t t_soltar_ = 0;
+              int64_t j_t0_ = 0;
+              int j_fase_ = 0;
+              int j_ronda_ = 0;
+              int j_total_ = 0;
+              int64_t j_espera_ = 0;
+              uint8_t sim_sec_[12] = {};
+              int sim_n_ = 0;
+              int sim_i_ = 0;
+              int sim_nivel_ = 0;
+              int sim_ch_ = 0;
+              bool sim_lit_ = false;
+              float d_dy_ = 0;
+              float d_vy_ = 0;
+              float d_off_ = 0;
+              float d_pf_ = 0;
+              float d_sp_ = 3;
+              float ob_x_[3] = {};
+              uint8_t ob_t_[3] = {};
+              bool ob_on_[3] = {};
+              int d_frame_ = 0;
+              int d_gap_ = 80;
+              int d_rec_ = 0;
+              long d_pts_ = 0;
+              int64_t d_salir_ = 0;
+              int m_fase_ = 0;
+              int m_nivel_ = 100;
+              int m_n0_ = 0;
+              int m_n1_ = 0;
+              int m_comp_ = 0;
+              int m_ronda_ = 0;
+              int64_t m_esp_ = 0;
+              int64_t m_dur_ = 0;
+              bool m_feliz_ = false;
+              bool m_ultimo_ = false;
+              bool m_tomo_ = false;
+              bool m_sola_ = false;
+              bool m_rendida_ = false;
+              bool m_irprev_ = false;
+
+              void CrearMenu();
+              void TickJuego();
+              void AbrirMenu(int64_t t);
+              void RedibujarMenu();
+              void MenuTick(bool aClick, bool aLargo, bool bDown, int64_t t);
+              void MenuElegir(int64_t t);
+              void SalirModo();
+              void FinJuego(int puntos);
+              void MostrarJuego(bool tapa);
+              void Msg(const char* a, const char* b);
+              void Etiq(lv_obj_t* l, const char* t, int x, int y, int w, lv_text_align_t alin);
+              void FondoJuego(bool lleno);
+              void LucesJuego(int r, int y, int g);
+              void Rect(int i, int x, int y, int w, int h, int r, bool lit);
+              void LimpiarPool();
+              void IniciarReflejos(int64_t t);
+              void ReflejosTick(bool bDown, int64_t t);
+              void IniciarSimon(int64_t t);
+              void SimonTick(bool aDown, bool bDown, int64_t t);
+              void SimonMostrar(int ch);
+              void SimonApagar();
+              void SimonSiguiente(int64_t t);
+              void IniciarDino(int64_t t);
+              void DinoTick(bool a, bool b, int64_t t);
+              void IniciarMate(int64_t t);
+              void MateTick(bool aDown, bool bDown, int64_t t);
+              void MateFin();
+              void DibujarMate(int cx, int cy, int nivel);
+              void Cantar();
               void CrearOjos();
               void ActualizarOjos();
               void TickOjos();
@@ -1221,6 +1313,896 @@ jobs:
               }
           }
 
+          // ================= menu en pantalla, juegos y mate =================
+          // A (clic corto) abre el menu y pasa a la siguiente opcion, B elige, A (mantener) vuelve atras.
+          static const gpio_num_t PIN_BTN_A = GPIO_NUM_18;
+          static const gpio_num_t PIN_BTN_B = GPIO_NUM_19;
+          static const char* const MENU_TXT[4][8] = {
+              {"Comer", "Juegos", "Cuidar", "Cantar", "Bailar", "Info", "Salir", nullptr},
+              {"Fruta", "Burger", "Helado", "Sopa", "Chile", "Mate", "Atras", nullptr},
+              {"Reflejos", "Simon", "Dino", "Atras", nullptr, nullptr, nullptr, nullptr},
+              {"Acariciar", "Dormir", "Susto", "Atras", nullptr, nullptr, nullptr, nullptr},
+          };
+          static int menu_n(int id) {
+              int n = 0;
+              while (n < 8 && MENU_TXT[id][n] != nullptr) {
+                  n++;
+              }
+              return n;
+          }
+          static lv_obj_t* nuevo_obj(lv_obj_t* padre, bool encendido) {
+              lv_obj_t* o = lv_obj_create(padre);
+              lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_style_border_width(o, 0, 0);
+              lv_obj_set_style_outline_width(o, 0, 0);
+              lv_obj_set_style_shadow_width(o, 0, 0);
+              lv_obj_set_style_pad_all(o, 0, 0);
+              lv_obj_set_style_radius(o, 0, 0);
+              lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+              lv_obj_set_style_bg_color(o, encendido ? lv_color_black() : lv_color_white(), 0);
+              return o;
+          }
+
+          void OledDisplay::CrearMenu() {
+              menu_box_ = nuevo_obj(cara_, false);
+              lv_obj_set_size(menu_box_, width_, height_);
+              lv_obj_set_pos(menu_box_, 0, 0);
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              for (int i = 0; i < 4; i++) {
+                  menu_fila_[i] = nuevo_obj(menu_box_, false);
+                  lv_obj_set_size(menu_fila_[i], width_, 16);
+                  lv_obj_set_pos(menu_fila_[i], 0, i * 16);
+                  menu_txt_[i] = lv_label_create(menu_fila_[i]);
+                  lv_obj_set_pos(menu_txt_[i], 6, 0);
+                  lv_obj_set_style_text_color(menu_txt_[i], lv_color_black(), 0);
+                  lv_label_set_text(menu_txt_[i], "");
+              }
+              jbox_ = nuevo_obj(cara_, false);
+              lv_obj_set_size(jbox_, width_, height_);
+              lv_obj_set_pos(jbox_, 0, 0);
+              lv_obj_add_flag(jbox_, LV_OBJ_FLAG_HIDDEN);
+              jt1_ = lv_label_create(jbox_);
+              jt2_ = lv_label_create(jbox_);
+              lv_obj_set_style_text_color(jt1_, lv_color_black(), 0);
+              lv_obj_set_style_text_color(jt2_, lv_color_black(), 0);
+              lv_label_set_text(jt1_, "");
+              lv_label_set_text(jt2_, "");
+              for (int i = 0; i < 26; i++) {
+                  jp_[i] = nuevo_obj(jbox_, true);
+                  lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
+              }
+          }
+
+          void OledDisplay::Etiq(lv_obj_t* l, const char* t, int x, int y, int w, lv_text_align_t alin) {
+              lv_obj_set_width(l, w);
+              lv_obj_set_pos(l, x, y);
+              lv_obj_set_style_text_align(l, alin, 0);
+              lv_label_set_text(l, t);
+          }
+
+          void OledDisplay::Msg(const char* a, const char* b) {
+              Etiq(jt1_, a, 0, 14, width_, LV_TEXT_ALIGN_CENTER);
+              Etiq(jt2_, b, 0, 34, width_, LV_TEXT_ALIGN_CENTER);
+          }
+
+          void OledDisplay::FondoJuego(bool lleno) {
+              lv_obj_set_style_bg_color(jbox_, lleno ? lv_color_black() : lv_color_white(), 0);
+              lv_obj_set_style_text_color(jt1_, lleno ? lv_color_white() : lv_color_black(), 0);
+              lv_obj_set_style_text_color(jt2_, lleno ? lv_color_white() : lv_color_black(), 0);
+          }
+
+          void OledDisplay::MostrarJuego(bool tapa) {
+              lv_obj_set_style_bg_opa(jbox_, tapa ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+              FondoJuego(false);
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_remove_flag(jbox_, LV_OBJ_FLAG_HIDDEN);
+          }
+
+          void OledDisplay::LimpiarPool() {
+              for (int i = 0; i < 26; i++) {
+                  lv_obj_add_flag(jp_[i], LV_OBJ_FLAG_HIDDEN);
+              }
+              lv_label_set_text(jt1_, "");
+              lv_label_set_text(jt2_, "");
+          }
+
+          void OledDisplay::Rect(int i, int x, int y, int w, int h, int r, bool lit) {
+              lv_obj_t* o = jp_[i];
+              if (w <= 0 || h <= 0) {
+                  lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+                  return;
+              }
+              lv_obj_set_size(o, w, h);
+              lv_obj_set_pos(o, x, y);
+              lv_obj_set_style_radius(o, r >= 99 ? LV_RADIUS_CIRCLE : r, 0);
+              lv_obj_set_style_bg_color(o, lit ? lv_color_black() : lv_color_white(), 0);
+              lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+          }
+
+          void OledDisplay::LucesJuego(int r, int y, int g) {
+              if (!luces_on_) {
+                  r = y = g = 0;
+              }
+              gpio_set_level(PIN_LED_R, r);
+              gpio_set_level(PIN_LED_Y, y);
+              gpio_set_level(PIN_LED_G, g);
+          }
+
+          // ---------- menu ----------
+          void OledDisplay::RedibujarMenu() {
+              int n = menu_n(menu_id_);
+              int ini = 0;
+              if (n > 4) {
+                  ini = menu_sel_ - 1;
+                  if (ini < 0) ini = 0;
+                  if (ini > n - 4) ini = n - 4;
+              }
+              for (int i = 0; i < 4; i++) {
+                  int k = ini + i;
+                  bool hay = k < n;
+                  bool s = hay && k == menu_sel_;
+                  lv_obj_set_style_bg_color(menu_fila_[i], s ? lv_color_black() : lv_color_white(), 0);
+                  lv_obj_set_style_text_color(menu_txt_[i], s ? lv_color_white() : lv_color_black(), 0);
+                  lv_label_set_text(menu_txt_[i], hay ? MENU_TXT[menu_id_][k] : "");
+              }
+          }
+
+          void OledDisplay::AbrirMenu(int64_t t) {
+              g_mascota.bloqueo = true;
+              Interaccion();
+              modo_ = 1;
+              menu_id_ = 0;
+              menu_sel_ = 0;
+              menu_t_ = t;
+              RedibujarMenu();
+              lv_obj_remove_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+          }
+
+          // cierra el menu o el juego; los botones siguen "bloqueados" hasta soltarlos
+          void OledDisplay::SalirModo() {
+              modo_ = 0;
+              lv_obj_add_flag(menu_box_, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_add_flag(jbox_, LV_OBJ_FLAG_HIDDEN);
+              LimpiarPool();
+              LucesJuego(0, 0, 0);
+              m_feliz_ = false;
+              pend_desb_ = true;
+              t_soltar_ = 0;
+              ult_sig_ = 0;
+              ult_inter_ = ojo_tick_;
+          }
+
+          void OledDisplay::FinJuego(int p) {
+              SalirModo();
+              animo_ = c100(animo_ + 2 * p);
+              atencion_ = c100(atencion_ + 3 * p);
+              energia_ = c100(energia_ - 2);
+              Reaccion(p >= 2 ? 1 : 0, 40);
+              Decir(p >= 2 ? "Bien jugado!" : (p == 1 ? "Casi!" : "Otra vez?"), 35);
+          }
+
+          void OledDisplay::Cantar() {
+              animo_ = c100(animo_ + 5);
+              atencion_ = c100(atencion_ + 5);
+              Reaccion(1, 60);
+              ServoGesto(1);
+              Decir("La la la...", 50);
+          #if MASCOTA_VOZ
+              if (voz_on_) {
+                  auto& app = Application::GetInstance();
+                  if (app.GetDeviceState() == kDeviceStateIdle) {
+                      ult_voz_ = ojo_tick_;
+                      app.WakeWordInvoke("Cantá una canción corta y alegre.");
+                  }
+              }
+          #endif
+          }
+
+          void OledDisplay::MenuElegir(int64_t t) {
+              if (menu_id_ == 0) {
+                  switch (menu_sel_) {
+                      case 0: menu_id_ = 1; menu_sel_ = 0; RedibujarMenu(); break;
+                      case 1: menu_id_ = 2; menu_sel_ = 0; RedibujarMenu(); break;
+                      case 2: menu_id_ = 3; menu_sel_ = 0; RedibujarMenu(); break;
+                      case 3: SalirModo(); Cantar(); break;
+                      case 4: SalirModo(); accion_pedida_ = 22; break;
+                      case 5: {
+                          SalirModo();
+                          char b[56];
+                          snprintf(b, sizeof(b), "Comida %d  Animo %d\nEnergia %d  Atenc %d", (int)comida_, (int)animo_, (int)energia_, (int)atencion_);
+                          MostrarTexto(b, 60);
+                          break;
+                      }
+                      default: SalirModo(); break;
+                  }
+              } else if (menu_id_ == 1) {
+                  if (menu_sel_ < 5) {
+                      SalirModo();
+                      comer_pedido_ = menu_sel_;
+                  } else if (menu_sel_ == 5) {
+                      IniciarMate(t);
+                  } else {
+                      menu_id_ = 0; menu_sel_ = 0; RedibujarMenu();
+                  }
+              } else if (menu_id_ == 2) {
+                  if (menu_sel_ == 0) IniciarReflejos(t);
+                  else if (menu_sel_ == 1) IniciarSimon(t);
+                  else if (menu_sel_ == 2) IniciarDino(t);
+                  else { menu_id_ = 0; menu_sel_ = 1; RedibujarMenu(); }
+              } else {
+                  if (menu_sel_ == 0) { SalirModo(); accion_pedida_ = 20; }
+                  else if (menu_sel_ == 1) { SalirModo(); accion_pedida_ = 23; }
+                  else if (menu_sel_ == 2) { SalirModo(); accion_pedida_ = 24; }
+                  else { menu_id_ = 0; menu_sel_ = 2; RedibujarMenu(); }
+              }
+          }
+
+          void OledDisplay::MenuTick(bool aClick, bool aLargo, bool bDown, int64_t t) {
+              if (aClick) {
+                  menu_sel_ = (menu_sel_ + 1) % menu_n(menu_id_);
+                  menu_t_ = t;
+                  RedibujarMenu();
+              } else if (aLargo) {
+                  menu_t_ = t;
+                  if (menu_id_ != 0) {
+                      menu_id_ = 0;
+                      menu_sel_ = 0;
+                      RedibujarMenu();
+                  } else {
+                      SalirModo();
+                  }
+              } else if (bDown) {
+                  menu_t_ = t;
+                  MenuElegir(t);
+              } else if (t - menu_t_ > 25000) {
+                  SalirModo();
+              }
+          }
+
+          // ---------- juego 1: reflejos ----------
+          void OledDisplay::IniciarReflejos(int64_t t) {
+              modo_ = 2;
+              MostrarJuego(true);
+              LimpiarPool();
+              j_fase_ = 0;
+              j_ronda_ = 0;
+              j_total_ = 0;
+              j_t0_ = t;
+              Msg("Reflejos", "Ronda 1 de 3");
+          }
+
+          void OledDisplay::ReflejosTick(bool bDown, int64_t t) {
+              int64_t dt = t - j_t0_;
+              char b[32];
+              switch (j_fase_) {
+                  case 0:
+                      if (dt > 900) {
+                          j_fase_ = 1;
+                          j_t0_ = t;
+                          j_espera_ = 1500 + rand() % 2500;
+                          Msg("Espera el", "verde");
+                          LucesJuego(1, 0, 0);
+                      }
+                      break;
+                  case 1:
+                      if (bDown) {
+                          LucesJuego(0, 0, 0);
+                          Msg("Muy pronto!", "0 puntos");
+                          j_fase_ = 4;
+                          j_t0_ = t;
+                      } else if (dt >= j_espera_) {
+                          j_fase_ = 2;
+                          j_t0_ = t;
+                          FondoJuego(true);
+                          Msg("YA!", "");
+                          LucesJuego(0, 0, 1);
+                      }
+                      break;
+                  case 2:
+                      if (bDown || dt > 1500) {
+                          int rt = (int)dt;
+                          int pts = rt < 1500 ? (rt < 350 ? 3 : (rt < 600 ? 2 : 1)) : 0;
+                          j_total_ += pts;
+                          snprintf(b, sizeof(b), "%d ms  +%d", rt, pts);
+                          FondoJuego(false);
+                          LucesJuego(0, 0, 0);
+                          Msg("Tiempo", b);
+                          j_fase_ = 3;
+                          j_t0_ = t;
+                      }
+                      break;
+                  case 3:
+                  case 4:
+                      if (dt > 1200) {
+                          j_ronda_++;
+                          j_t0_ = t;
+                          if (j_ronda_ >= 3) {
+                              snprintf(b, sizeof(b), "%d de 9 puntos", j_total_);
+                              Msg("Fin", b);
+                              j_fase_ = 5;
+                          } else {
+                              snprintf(b, sizeof(b), "Ronda %d de 3", j_ronda_ + 1);
+                              Msg("Reflejos", b);
+                              j_fase_ = 0;
+                          }
+                      }
+                      break;
+                  case 5:
+                      if (dt > 1500) {
+                          FinJuego(j_total_ >= 7 ? 3 : (j_total_ >= 5 ? 2 : (j_total_ >= 3 ? 1 : 0)));
+                      }
+                      break;
+                  default:
+                      break;
+              }
+          }
+
+          // ---------- juego 2: simon (repetir A y B) ----------
+          void OledDisplay::SimonMostrar(int ch) {
+              Rect(0, 0, 6, 62, 52, 0, ch == 0);
+              Rect(1, 66, 6, 62, 52, 0, ch == 1);
+              if (ch == 0) {
+                  Rect(1, 0, 0, 0, 0, 0, false);
+              } else {
+                  Rect(0, 0, 0, 0, 0, 0, false);
+              }
+              LucesJuego(ch == 0 ? 1 : 0, 0, ch == 1 ? 1 : 0);
+              Msg("", "");
+              lv_obj_set_style_text_color(jt1_, lv_color_white(), 0);   // la letra va apagada sobre la mitad encendida
+              Etiq(jt1_, ch ? "B" : "A", ch ? 66 : 0, 22, 62, LV_TEXT_ALIGN_CENTER);
+              sim_lit_ = true;
+          }
+
+          void OledDisplay::SimonApagar() {
+              Rect(0, 0, 0, 0, 0, 0, false);
+              Rect(1, 0, 0, 0, 0, 0, false);
+              LucesJuego(0, 0, 0);
+              lv_obj_set_style_text_color(jt1_, lv_color_black(), 0);
+              Msg("", "");
+              sim_lit_ = false;
+          }
+
+          void OledDisplay::SimonSiguiente(int64_t t) {
+              sim_sec_[sim_n_] = (uint8_t)(rand() % 2);
+              sim_n_++;
+              Msg("Mira...", "");
+              j_fase_ = 1;
+              j_t0_ = t;
+          }
+
+          void OledDisplay::IniciarSimon(int64_t t) {
+              modo_ = 3;
+              MostrarJuego(true);
+              LimpiarPool();
+              j_fase_ = 0;
+              j_t0_ = t;
+              sim_n_ = 0;
+              sim_i_ = 0;
+              sim_nivel_ = 0;
+              sim_lit_ = false;
+              Msg("Simon dice", "Repeti con A y B");
+          }
+
+          void OledDisplay::SimonTick(bool aDown, bool bDown, int64_t t) {
+              int64_t dt = t - j_t0_;
+              char b[24];
+              bool falla = false;
+              switch (j_fase_) {
+                  case 0:
+                      if (dt > 1500) {
+                          SimonSiguiente(t);
+                      }
+                      break;
+                  case 1:
+                      if (dt > 500) {
+                          j_fase_ = 2;
+                          j_t0_ = t;
+                          sim_i_ = 0;
+                          SimonMostrar(sim_sec_[0]);
+                      }
+                      break;
+                  case 2:   // le muestra la secuencia
+                      if (sim_lit_ && dt >= 350) {
+                          SimonApagar();
+                      } else if (!sim_lit_ && dt >= 500) {
+                          sim_i_++;
+                          j_t0_ = t;
+                          if (sim_i_ >= sim_n_) {
+                              j_fase_ = 3;
+                              sim_i_ = 0;
+                              Msg("Tu turno", "");
+                          } else {
+                              SimonMostrar(sim_sec_[sim_i_]);
+                          }
+                      }
+                      break;
+                  case 3:   // espera tu respuesta
+                      if (aDown || bDown) {
+                          sim_ch_ = aDown ? 0 : 1;
+                          SimonMostrar(sim_ch_);
+                          j_fase_ = 4;
+                          j_t0_ = t;
+                      } else if (dt > 5000) {
+                          falla = true;
+                      }
+                      break;
+                  case 4:
+                      if (dt >= 250) {
+                          SimonApagar();
+                          if (sim_ch_ != sim_sec_[sim_i_]) {
+                              falla = true;
+                          } else {
+                              sim_i_++;
+                              j_t0_ = t;
+                              if (sim_i_ >= sim_n_) {
+                                  sim_nivel_ = sim_n_;
+                                  if (sim_n_ >= 12) {
+                                      snprintf(b, sizeof(b), "Nivel %d", sim_nivel_);
+                                      Msg("Perfecto!", b);
+                                      j_fase_ = 6;
+                                  } else {
+                                      j_fase_ = 5;
+                                  }
+                              } else {
+                                  j_fase_ = 3;
+                                  Msg("Tu turno", "");
+                              }
+                          }
+                      }
+                      break;
+                  case 5:
+                      if (dt > 400) {
+                          SimonSiguiente(t);
+                      }
+                      break;
+                  case 6:
+                      if (dt > 1500) {
+                          FinJuego(sim_nivel_ >= 8 ? 3 : (sim_nivel_ >= 5 ? 2 : (sim_nivel_ >= 3 ? 1 : 0)));
+                      }
+                      break;
+                  default:
+                      break;
+              }
+              if (falla) {
+                  SimonApagar();
+                  snprintf(b, sizeof(b), "Nivel %d", sim_nivel_);
+                  Msg("Fin", b);
+                  j_fase_ = 6;
+                  j_t0_ = t;
+              }
+          }
+
+          // ---------- juego 3: dino (B salta, A agacha) ----------
+          void OledDisplay::IniciarDino(int64_t t) {
+              modo_ = 4;
+              MostrarJuego(true);
+              LimpiarPool();
+              j_fase_ = 0;
+              j_t0_ = t;
+              d_dy_ = 0;
+              d_vy_ = 0;
+              d_off_ = 0;
+              d_pf_ = 0;
+              d_sp_ = 3.0f;
+              d_frame_ = 0;
+              d_gap_ = 80;
+              d_pts_ = 0;
+              for (int i = 0; i < 3; i++) {
+                  ob_on_[i] = false;
+              }
+              Msg("Dinosaurio", "B salta  A agacha");
+          }
+
+          void OledDisplay::DinoTick(bool a, bool b, int64_t t) {
+              if (j_fase_ == 0) {
+                  if (t - j_t0_ > 1500) {
+                      j_fase_ = 1;
+                      LimpiarPool();
+                  }
+                  return;
+              }
+              if (j_fase_ == 2) {
+                  if (t - j_t0_ > 1800) {
+                      FinJuego((int)(d_pts_ / 150));
+                  }
+                  return;
+              }
+              const int gy = 56;
+              bool ag = a && !b;
+              if (b && !a && d_dy_ == 0) {
+                  d_vy_ = 7.5f;
+                  d_dy_ = 0.01f;
+              }
+              if (d_dy_ > 0) {
+                  d_dy_ += d_vy_;
+                  d_vy_ -= 0.8f;
+                  if (ag) {
+                      d_vy_ -= 2.0f;
+                  }
+                  if (d_dy_ <= 0) {
+                      d_dy_ = 0;
+                      d_vy_ = 0;
+                  }
+              }
+              bool agachado = ag && d_dy_ == 0;
+              d_sp_ = 3.0f + d_pts_ / 500.0f;
+              if (d_sp_ > 6.5f) {
+                  d_sp_ = 6.5f;
+              }
+              d_pf_ += d_sp_ * 0.1f;
+              d_pts_ = (long)d_pf_;
+              d_off_ += d_sp_;
+              d_frame_++;
+              float ultimo = -100;
+              for (int i = 0; i < 3; i++) {
+                  if (ob_on_[i]) {
+                      ob_x_[i] -= d_sp_;
+                      if (ob_x_[i] < -20) {
+                          ob_on_[i] = false;
+                      } else if (ob_x_[i] > ultimo) {
+                          ultimo = ob_x_[i];
+                      }
+                  }
+              }
+              if (ultimo < 128 - d_gap_) {
+                  for (int i = 0; i < 3; i++) {
+                      if (!ob_on_[i]) {
+                          ob_on_[i] = true;
+                          ob_x_[i] = 130;
+                          int r = rand() % 100;
+                          ob_t_[i] = (d_pts_ > 150 && r < 25) ? 3 : (uint8_t)(rand() % 3);
+                          d_gap_ = 60 + rand() % 50 + (int)(d_sp_ * 8);
+                          break;
+                      }
+                  }
+              }
+              // choques
+              bool muerto = false;
+              int dxL = 14, dxR = 23;
+              int dh = agachado ? 8 : 14;
+              int dTop = gy - dh - (int)d_dy_ + 2;
+              int dBot = gy - (int)d_dy_ - 1;
+              for (int i = 0; i < 3 && !muerto; i++) {
+                  if (!ob_on_[i]) continue;
+                  int ow = 6, oh = 14;
+                  if (ob_t_[i] == 1) { ow = 8; oh = 22; }
+                  else if (ob_t_[i] == 2) { ow = 16; oh = 14; }
+                  else if (ob_t_[i] == 3) { ow = 14; oh = 8; }
+                  int oTop = (ob_t_[i] == 3) ? 36 : gy - oh;
+                  int oL = (int)ob_x_[i] + 1, oR = (int)ob_x_[i] + ow - 1;
+                  int oB = oTop + oh - 1;
+                  if (oR > dxL && oL < dxR && oB > dTop && oTop < dBot) {
+                      muerto = true;
+                  }
+              }
+              // dibujo
+              int x = 12;
+              int top = gy - dh - (int)d_dy_;
+              int fr = (d_frame_ / 4) % 2;
+              if (!agachado) {
+                  Rect(0, x + 2, top + 4, 8, 8, 0, true);
+                  Rect(1, x + 6, top, 6, 6, 0, true);
+                  Rect(2, x + 9, top + 1, 1, 1, 0, false);
+                  Rect(3, x, top + 6, 3, 3, 0, true);
+                  Rect(4, fr ? x + 3 : x + 7, top + 12, 2, 2, 0, true);
+              } else {
+                  Rect(0, x, top + 2, 12, 5, 0, true);
+                  Rect(1, x + 9, top, 6, 5, 0, true);
+                  Rect(2, x + 12, top + 1, 1, 1, 0, false);
+                  Rect(3, 0, 0, 0, 0, 0, false);
+                  Rect(4, fr ? x + 2 : x + 8, top + 6, 2, 2, 0, true);
+              }
+              Rect(5, 0, gy + 1, 128, 1, 0, true);
+              for (int i = 0; i < 6; i++) {
+                  int gx = (((i * 23 - (int)d_off_) % 128) + 128) % 128;
+                  Rect(6 + i, gx, gy + 4 + (i % 2) * 2, 1, 1, 0, true);
+              }
+              for (int i = 0; i < 3; i++) {
+                  int base = 12 + i * 4;
+                  if (!ob_on_[i]) {
+                      for (int k = 0; k < 4; k++) Rect(base + k, 0, 0, 0, 0, 0, false);
+                      continue;
+                  }
+                  int ox = (int)ob_x_[i];
+                  switch (ob_t_[i]) {
+                      case 0:
+                          Rect(base, ox + 2, gy - 14, 2, 14, 0, true);
+                          Rect(base + 1, ox, gy - 10, 6, 2, 0, true);
+                          Rect(base + 2, 0, 0, 0, 0, 0, false);
+                          Rect(base + 3, 0, 0, 0, 0, 0, false);
+                          break;
+                      case 1:
+                          Rect(base, ox + 3, gy - 22, 3, 22, 0, true);
+                          Rect(base + 1, ox, gy - 14, 8, 3, 0, true);
+                          Rect(base + 2, ox, gy - 18, 2, 5, 0, true);
+                          Rect(base + 3, ox + 6, gy - 18, 2, 5, 0, true);
+                          break;
+                      case 2:
+                          Rect(base, ox + 2, gy - 14, 2, 14, 0, true);
+                          Rect(base + 1, ox, gy - 10, 6, 2, 0, true);
+                          Rect(base + 2, ox + 11, gy - 14, 2, 14, 0, true);
+                          Rect(base + 3, ox + 9, gy - 10, 6, 2, 0, true);
+                          break;
+                      default:
+                          Rect(base, ox + 3, 38, 8, 3, 0, true);
+                          Rect(base + 1, ox, 38, 1, 1, 0, true);
+                          Rect(base + 2, ox + 12, 37, 1, 1, 0, true);
+                          Rect(base + 3, ox + 4, ((d_frame_ / 5) % 2) ? 36 : 41, 5, 2, 0, true);
+                          break;
+                  }
+              }
+              static long ultimo_pts = -1;
+              if (d_pts_ != ultimo_pts) {
+                  ultimo_pts = d_pts_;
+                  char buf[24];
+                  snprintf(buf, sizeof(buf), "HI%05d %05ld", d_rec_, d_pts_);
+                  Etiq(jt2_, buf, 24, 0, 104, LV_TEXT_ALIGN_RIGHT);
+              }
+              if (muerto) {
+                  if (d_pts_ > d_rec_) {
+                      d_rec_ = (int)d_pts_;
+                  }
+                  LimpiarPool();
+                  char buf[24];
+                  snprintf(buf, sizeof(buf), "Puntos %ld", d_pts_);
+                  Msg("GAME OVER", buf);
+                  ultimo_pts = -1;
+                  j_fase_ = 2;
+                  j_t0_ = t;
+              }
+          }
+
+          // ---------- mate ----------
+          void OledDisplay::DibujarMate(int cx, int cy, int nivel) {
+              Rect(0, cx - 12, cy - 6, 24, 22, 8, true);
+              Rect(1, cx - 11, cy - 5, 22, 20, 7, false);
+              int h = nivel * 14 / 100;
+              Rect(2, cx - 8, cy + 14 - h, 17, h, 0, true);
+              Rect(3, cx - 10, cy - 10, 20, 5, 2, true);
+              for (int k = 0; k < 6; k++) {
+                  Rect(4 + k, cx + 2 + k * 7 / 5, cy - 9 - k * 3, 2, 4, 0, true);
+              }
+              Rect(10, cx + 8, cy - 27, 6, 3, 1, true);
+          }
+
+          void OledDisplay::IniciarMate(int64_t t) {
+              modo_ = 5;
+              MostrarJuego(false);
+              LimpiarPool();
+              m_fase_ = 0;
+              j_t0_ = t;
+              m_nivel_ = 100;
+              m_comp_ = 0;
+              m_ronda_ = 0;
+              m_tomo_ = false;
+              m_sola_ = false;
+              m_rendida_ = false;
+              m_feliz_ = false;
+              m_irprev_ = ir_pres_;
+              Etiq(jt1_, "Mate!", 0, 30, width_, LV_TEXT_ALIGN_CENTER);
+              Etiq(jt2_, "Cebando...", 0, 46, width_, LV_TEXT_ALIGN_CENTER);
+          }
+
+          void OledDisplay::MateFin() {
+              bool tomo = m_tomo_;
+              int comp = m_comp_;
+              bool sola = m_sola_;
+              bool rend = m_rendida_;
+              SalirModo();
+              if (tomo) {
+                  energia_ = c100(energia_ + 6 + 3 * comp);
+                  animo_ = c100(animo_ + 4 + 6 * comp);
+                  comida_ = c100(comida_ + 3);
+                  atencion_ = c100(atencion_ + 4 * comp);
+              }
+              if (rend) {
+                  animo_ = c100(animo_ - 4);
+                  Reaccion(5, 15);
+                  Decir("Y mi mate?", 30);
+              } else if (sola) {
+                  Reaccion(0, 20);
+                  Decir("Nadie quiere?", 30);
+              } else if (comp > 0) {
+                  Reaccion(1, 50);
+                  ServoGesto(1);
+                  Decir("Rico mate!", 35);
+              }
+          }
+
+          void OledDisplay::MateTick(bool aDown, bool bDown, int64_t t) {
+              bool toque = (ir_pres_ && !m_irprev_) || bDown;
+              m_irprev_ = ir_pres_;
+              int64_t dt = t - j_t0_;
+              if (aDown) {
+                  MateFin();   // cancelaron con A
+                  return;
+              }
+              switch (m_fase_) {
+                  case 0:
+                      if (dt > 800) {
+                          m_fase_ = 1;
+                          j_t0_ = t;
+                          m_esp_ = 1100 + rand() % 900;
+                          lv_label_set_text(jt1_, "");
+                          lv_label_set_text(jt2_, "");
+                      }
+                      break;
+                  case 1:   // espera un ratito y toma
+                      m_feliz_ = false;
+                      DibujarMate(64, 40, m_nivel_);
+                      if (dt >= m_esp_) {
+                          m_n0_ = m_nivel_;
+                          m_n1_ = m_nivel_ - 16 - rand() % 8;
+                          m_ultimo_ = m_n1_ <= 6;
+                          if (m_ultimo_) m_n1_ = 0;
+                          m_dur_ = m_ultimo_ ? 1500 : 900;
+                          m_fase_ = 2;
+                          j_t0_ = t;
+                      }
+                      break;
+                  case 2:   // sorbo
+                      m_feliz_ = true;
+                      m_nivel_ = m_n0_ + (int)((m_n1_ - m_n0_) * (float)dt / (float)m_dur_);
+                      if (dt >= m_dur_) {
+                          m_nivel_ = m_n1_;
+                          m_tomo_ = true;
+                          m_feliz_ = false;
+                          lv_label_set_text(jt1_, "");
+                          j_t0_ = t;
+                          if (m_ultimo_) {
+                              m_fase_ = 3;
+                          } else {
+                              m_fase_ = 1;
+                              m_esp_ = 1100 + rand() % 900;
+                          }
+                      } else {
+                          DibujarMate(64, 40, m_nivel_);
+                          Etiq(jt1_, m_ultimo_ ? "SLRRP!" : "slrp", 84, 44, 44, LV_TEXT_ALIGN_LEFT);
+                      }
+                      break;
+                  case 3:   // te lo ofrece vacio
+                      DibujarMate(98 + (int)(3 * sinf(t / 180.0f)), 40, 0);
+                      Etiq(jt1_, "Toma!", 2, 30, 70, LV_TEXT_ALIGN_LEFT);
+                      Etiq(jt2_, "mano al IR", 2, 48, 90, LV_TEXT_ALIGN_LEFT);
+                      if (toque) {
+                          m_fase_ = 4;
+                          j_t0_ = t;
+                          m_feliz_ = true;
+                          lv_label_set_text(jt1_, "");
+                          lv_label_set_text(jt2_, "");
+                      } else if (dt > 20000) {
+                          m_sola_ = true;
+                          MateFin();
+                      }
+                      break;
+                  case 4:   // se lo lleva la mano
+                      DibujarMate(96 + (int)(60.0f * dt / 450.0f), 40, 0);
+                      if (dt >= 450) {
+                          m_fase_ = 5;
+                          j_t0_ = t;
+                          m_feliz_ = false;
+                          LimpiarPool();
+                      }
+                      break;
+                  case 5:   // vos lo cebas
+                      if (dt > 20000) {
+                          Etiq(jt1_, "Me lo pasas?", 0, 30, width_, LV_TEXT_ALIGN_CENTER);
+                      } else {
+                          static const char* const P[4] = {"Cebando", "Cebando.", "Cebando..", "Cebando..."};
+                          Etiq(jt1_, P[(dt / 400) % 4], 0, 30, width_, LV_TEXT_ALIGN_CENTER);
+                      }
+                      Etiq(jt2_, "(mano al IR)", 0, 48, width_, LV_TEXT_ALIGN_CENTER);
+                      if (dt > 1000 && toque) {
+                          m_comp_++;
+                          m_nivel_ = 100;
+                          m_fase_ = 6;
+                          j_t0_ = t;
+                          m_feliz_ = true;
+                          lv_label_set_text(jt1_, "");
+                          lv_label_set_text(jt2_, "");
+                      } else if (dt > 60000) {
+                          m_rendida_ = true;
+                          MateFin();
+                      }
+                      break;
+                  case 6:   // te lo devuelve cebado
+                      DibujarMate(160 - (int)(96.0f * dt / 450.0f), 40, 100);
+                      if (dt >= 450) {
+                          m_fase_ = 7;
+                          j_t0_ = t;
+                      }
+                      break;
+                  case 7:
+                      DibujarMate(64, 40, 100);
+                      Etiq(jt1_, "Gracias!", 84, 44, 44, LV_TEXT_ALIGN_LEFT);
+                      if (dt >= 500) {
+                          m_ronda_++;
+                          lv_label_set_text(jt1_, "");
+                          if (m_ronda_ >= 3) {
+                              MateFin();
+                          } else {
+                              m_fase_ = 1;
+                              j_t0_ = t;
+                              m_feliz_ = false;
+                              m_esp_ = 1100 + rand() % 900;
+                          }
+                      }
+                      break;
+                  default:
+                      break;
+              }
+          }
+
+          // ---------- botones: se mira cada 30 ms ----------
+          void OledDisplay::TickJuego() {
+              int64_t t = esp_timer_get_time() / 1000;
+              bool a = gpio_get_level(PIN_BTN_A) == 0;
+              bool b = gpio_get_level(PIN_BTN_B) == 0;
+              bool aDown = a && !pA_;
+              bool bDown = b && !pB_;
+              bool aClick = false;
+              bool aLargo = false;
+              if (aDown) {
+                  tA_ = t;
+                  a_largo_ = false;
+              }
+              if (a && !a_largo_ && t - tA_ >= 700) {
+                  a_largo_ = true;
+                  aLargo = true;
+              }
+              if (!a && pA_ && !a_largo_ && t - tA_ < 700) {
+                  aClick = true;
+              }
+              pA_ = a;
+              pB_ = b;
+              // despues de salir se esperan los botones sueltos, para que no se dispare su funcion normal
+              if (pend_desb_) {
+                  if (!a && !b) {
+                      if (t_soltar_ == 0) {
+                          t_soltar_ = t;
+                      }
+                      if (t - t_soltar_ > 400) {
+                          g_mascota.bloqueo = false;
+                          pend_desb_ = false;
+                          t_soltar_ = 0;
+                      }
+                  } else {
+                      t_soltar_ = 0;
+                  }
+              }
+              if (modo_ == 0) {
+                  if (g_mascota.abrir) {
+                      g_mascota.abrir = false;
+                      if (!pend_desb_ && !ojo_oculto_) {
+                          AbrirMenu(t);
+                      }
+                  }
+                  return;
+              }
+              if (modo_ >= 2) {   // A y B juntos por un segundo: salir del juego
+                  if (a && b) {
+                      if (d_salir_ == 0) {
+                          d_salir_ = t;
+                      }
+                      if (t - d_salir_ > 1200) {
+                          d_salir_ = 0;
+                          if (modo_ == 5) { MateFin(); } else { SalirModo(); }
+                          return;
+                      }
+                  } else {
+                      d_salir_ = 0;
+                  }
+              }
+              switch (modo_) {
+                  case 1: MenuTick(aClick, aLargo, bDown, t); break;
+                  case 2: ReflejosTick(bDown, t); break;
+                  case 3: SimonTick(aDown, bDown, t); break;
+                  case 4: DinoTick(a, b, t); break;
+                  case 5: MateTick(aDown, bDown, t); break;
+                  default: break;
+              }
+          }
+
           // ---------- ojos ----------
           void OledDisplay::PonerOjo(lv_obj_t* eye, lv_obj_t* lt, lv_obj_t* lb, int cx, int w, int h,
                                      int top, int bot, int dy, int rad) {
@@ -1266,15 +2248,16 @@ jobs:
                   m = 0;
               }
               int w = T[m][0], hl = T[m][1], hr = T[m][2], top = T[m][3], bot = T[m][4], dy = T[m][5], rad = T[m][6];
-              bool comiendo = comer_t_ > 0 && height_ >= 48;
+              bool mate = modo_ == 5 && height_ >= 48;
+              bool comiendo = (comer_t_ > 0 || mate) && height_ >= 48;
               bool cerrados = !comiendo && (ojo_blink_ > 0 || dormida_);
               int sep = 24;
               if (comiendo) {
                   // come: ojos chicos arriba que mastican, la comida abajo (como en tu sketch)
                   bool mastica = ((comer_t_ / 2) % 2) == 0;
                   w = 28;
-                  hl = hr = comer_asco_ ? 12 : (mastica ? 22 : 9);
-                  top = comer_asco_ ? 5 : 0;
+                  hl = hr = mate ? (m_feliz_ ? 9 : 22) : (comer_asco_ ? 12 : (mastica ? 22 : 9));
+                  top = (comer_asco_ && !mate) ? 5 : 0;
                   bot = 0;
                   rad = 0;
                   dy = 16 - height_ / 2;
@@ -1340,7 +2323,7 @@ jobs:
               auto mz = [&sg](int v) { sg = sg * 31u + (uint32_t)(v + 1000); };
               mz(wl); mz(hl); mz(wr); mz(hr); mz(top); mz(bot); mz(dy); mz(rad); mz(mx); mz(my);
               mz(pgx); mz(pgy); mz(pdx_); mz(pdy_); mz(bizco_); mz(ojo_estilo_);
-              mz(comiendo ? comer_t_ + 1 : 0); mz(comer_tipo_); mz(comer_asco_ ? 1 : 0); mz(cerrados ? 1 : 0);
+              mz(comiendo ? comer_t_ + 1 : 0); mz(mate ? (m_feliz_ ? 2 : 1) : 0); mz(comer_tipo_); mz(comer_asco_ ? 1 : 0); mz(cerrados ? 1 : 0);
               if (sg == ult_sig_) {
                   return;
               }
@@ -1593,6 +2576,8 @@ jobs:
               lv_label_set_text(burbuja_txt_, "");
               lv_obj_center(burbuja_txt_);
 
+              CrearMenu();
+
               // Cartel de texto (direccion de la pagina de configuracion, temperatura): se muestra unos segundos
               ip_box_ = crear(cara_, false);
               lv_obj_set_size(ip_box_, width_, height_);
@@ -1613,6 +2598,9 @@ jobs:
               lv_timer_create([](lv_timer_t* t) {
                   static_cast<OledDisplay*>(lv_timer_get_user_data(t))->TickOjos();
               }, 100, this);
+              lv_timer_create([](lv_timer_t* t) {
+                  static_cast<OledDisplay*>(lv_timer_get_user_data(t))->TickJuego();
+              }, 30, this);
           }
 
           void OledDisplay::TickOjos() {
@@ -1640,7 +2628,9 @@ jobs:
                   }
               }
               ojo_tick_++;
-              LucesEstado(est);
+              if (modo_ < 2) {
+                  LucesEstado(est);
+              }
               if (servidor_ == nullptr && ojo_tick_ >= 100 && ojo_tick_ % 20 == 0) {
                   IniciarServidor();
               }
@@ -1656,7 +2646,11 @@ jobs:
                       lv_obj_add_flag(burbuja_, LV_OBJ_FLAG_HIDDEN);
                   }
               }
-              TickVida(est);
+              if (modo_ == 0) {
+                  TickVida(est);
+              } else {
+                  ir_evento_ = 0;
+              }
               TickGesto();
               // la mirada se mueve suave hacia donde quiere mirar
               auto paso = [](int g, int t) {
@@ -1845,7 +2839,7 @@ jobs:
 
           p = 'main/display/oled_display.cc'
           s = open(p, encoding='utf-8').read()
-          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>')
+          s = cambiar(s, '#include <algorithm>', '#include <algorithm>\n' + '#include "application.h"\n' + '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <esp_http_server.h>\n#include <esp_netif.h>\n#include <nvs.h>\n#include <nvs_flash.h>\n#include <driver/gpio.h>\n#include <driver/ledc.h>\n#include <freertos/FreeRTOS.h>\n#include <freertos/task.h>\n#include <esp_rom_sys.h>\n#include <esp_timer.h>\n#include <cstdint>\n#include <cmath>\n#include "mascota_estado.h"')
           s = cambiar(s, 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);', 'lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\n    CrearOjos();')
           s = cambiar(s, 'bool OledDisplay::SetEmotion(const char* emotion) {', 'bool OledDisplay::SetEmotion(const char* emotion) {\n    if (eye_l_ != nullptr) {\n        DisplayLockGuard lock_ojos(this);\n        AplicarOjos(emotion);\n        return true;\n    }')
           s += CODIGO.replace('@VOZ@', '1' if VOZ else '0')
